@@ -103,7 +103,7 @@ class AccountScreen extends StatelessWidget {
                 _MenuRow(
                   icon: Icons.location_on_outlined,
                   label: 'Delivery addresses',
-                  onTap: () => _showSheet(context, const _AddressSheet()),
+                  onTap: () => showAddressEditor(context),
                 ),
                 _MenuRow(
                   icon: Icons.account_balance_wallet_outlined,
@@ -261,8 +261,17 @@ class _SheetTitle extends StatelessWidget {
 
 // ── Delivery address (edits the customer's profile) ──────────────────────────
 
+/// Opens the delivery-address editor. [addressOnly] shows just the address
+/// field (Home's "Delivering to"); otherwise name and phone are editable too.
+Future<void> showAddressEditor(
+  BuildContext context, {
+  bool addressOnly = false,
+}) => _showSheet(context, _AddressSheet(addressOnly: addressOnly));
+
 class _AddressSheet extends StatefulWidget {
-  const _AddressSheet();
+  const _AddressSheet({this.addressOnly = false});
+
+  final bool addressOnly;
 
   @override
   State<_AddressSheet> createState() => _AddressSheetState();
@@ -298,15 +307,20 @@ class _AddressSheetState extends State<_AddressSheet> {
       await db
           .from('profiles')
           .update({
-            'full_name': _name.text.trim(),
-            'phone': _phone.text.trim(),
+            if (!widget.addressOnly) 'full_name': _name.text.trim(),
+            if (!widget.addressOnly) 'phone': _phone.text.trim(),
             'address': _address.text.trim(),
           })
           .eq('id', uid);
       await store.load(silent: true);
       if (!mounted) return;
       Navigator.of(context).pop();
-      toast(context, 'Delivery details saved');
+      toast(
+        context,
+        widget.addressOnly
+            ? 'Delivery address saved'
+            : 'Delivery details saved',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -333,30 +347,33 @@ class _AddressSheetState extends State<_AddressSheet> {
                 'Delivery address',
                 'Used to pre-fill checkout. You can still change it per order.',
               ),
-              AppTextField(
-                label: 'Full name',
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter your full name'
-                    : null,
-              ),
-              const SizedBox(height: 16),
-              AppTextField(
-                label: 'Phone',
-                controller: _phone,
-                hint: '01XXXXXXXXX',
-                keyboardType: TextInputType.phone,
-                inputFormatters: kPhoneFormatters,
-                maxLength: 11,
-                validator: validatePhone,
-              ),
-              const SizedBox(height: 16),
+              if (!widget.addressOnly) ...[
+                AppTextField(
+                  label: 'Full name',
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Enter your full name'
+                      : null,
+                ),
+                const SizedBox(height: 16),
+                AppTextField(
+                  label: 'Phone',
+                  controller: _phone,
+                  hint: '01XXXXXXXXX',
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: kPhoneFormatters,
+                  maxLength: 11,
+                  validator: validatePhone,
+                ),
+                const SizedBox(height: 16),
+              ],
               AppTextField(
                 label: 'Delivery address',
                 controller: _address,
                 hint: 'House, road, area, city',
                 maxLines: 3,
+                textCapitalization: TextCapitalization.words,
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Enter your delivery address'
                     : null,
