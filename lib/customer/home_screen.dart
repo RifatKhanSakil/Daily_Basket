@@ -47,12 +47,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  String get _greeting {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
+  String get _greeting => greetingFor(DateTime.now());
 
   List<RowMap> get _searchResults {
     final q = _search.text.trim().toLowerCase();

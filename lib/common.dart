@@ -627,3 +627,18 @@ String taka(num value) {
       _groupThousands(parts[0]) + (parts.length > 1 ? '.${parts[1]}' : '');
   return '${neg ? '-' : ''}৳$s';
 }
+
+// ── Greeting ────────────────────────────────────────────────────────────────
+
+/// Time-of-day greeting:
+///   05:30–11:59 Good morning · 12:00–14:59 Good noon ·
+///   15:00–17:30 Good afternoon · 17:31–19:30 Good evening ·
+///   19:31–05:29 Good night.
+String greetingFor(DateTime t) {
+  final m = t.hour * 60 + t.minute;
+  if (m >= 5 * 60 + 30 && m < 12 * 60) return 'Good morning';
+  if (m >= 12 * 60 && m < 15 * 60) return 'Good noon';
+  if (m >= 15 * 60 && m <= 17 * 60 + 30) return 'Good afternoon';
+  if (m > 17 * 60 + 30 && m <= 19 * 60 + 30) return 'Good evening';
+  return 'Good night';
+}
