@@ -129,11 +129,16 @@ class AccountScreen extends StatelessWidget {
                     final ok = await confirmDialog(
                       context,
                       title: 'Sign out?',
-                      message: 'Your basket will be emptied.',
+                      message:
+                          'Items in your basket will stay, so you can '
+                          'sign back in and check out later.',
                       action: 'Sign Out',
                     );
                     if (!ok) return;
-                    cart.clear();
+                    // Keep the basket: picking items doesn't reserve stock.
+                    // Only leave "add to order" mode — that order belongs
+                    // to the account signing out.
+                    cart.setAppendTarget(null);
                     await db.auth.signOut();
                   },
                 ),
