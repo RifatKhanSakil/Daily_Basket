@@ -613,3 +613,17 @@ VoidCallback listenToTables(
     db.removeChannel(channel);
   };
 }
+
+// ── Customer UI price format ────────────────────────────────────────────────
+
+/// Customer-facing price: 120 -> "৳120", 1234.5 -> "৳1,234.50".
+String taka(num value) {
+  final v = value.toDouble();
+  final neg = v < 0;
+  final whole = v.abs() == v.abs().truncateToDouble();
+  final fixed = v.abs().toStringAsFixed(whole ? 0 : 2);
+  final parts = fixed.split('.');
+  final s =
+      _groupThousands(parts[0]) + (parts.length > 1 ? '.${parts[1]}' : '');
+  return '${neg ? '-' : ''}৳$s';
+}
