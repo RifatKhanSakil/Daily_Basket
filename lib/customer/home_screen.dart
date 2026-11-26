@@ -7,9 +7,11 @@
 import 'package:flutter/material.dart';
 
 import '../common.dart';
-import '../customer_storefront.dart' show cart, productAvailable;
+import '../customer_storefront.dart'
+    show cart, ensureSignedIn, productAvailable;
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
+import 'account_screen.dart' show showAddressEditor;
 import 'product_grid.dart';
 import 'store_controller.dart';
 
@@ -48,6 +50,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String get _greeting => greetingFor(DateTime.now());
+
+  /// "Delivering to": guests sign in first, then everyone can set or change
+  /// their delivery address.
+  Future<void> _editAddress() async {
+    // The Navigator survives the guest → signed-in rebuild of this screen,
+    // so open the editor from its context.
+    final nav = Navigator.of(context);
+    if (db.auth.currentUser == null) {
+      if (!await ensureSignedIn(context)) return;
+      await store.load(silent: true); // make sure the profile is loaded
+    }
+    if (!nav.mounted) return;
+    await showAddressEditor(nav.context, addressOnly: true);
+  }
 
   List<RowMap> get _searchResults {
     final q = _search.text.trim().toLowerCase();
@@ -265,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 12),
           InkWell(
-            onTap: signedIn ? widget.onOpenAccount : widget.onSignIn,
+            onTap: _editAddress,
             borderRadius: BorderRadius.circular(AppRadius.small),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
@@ -291,12 +307,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Text('Delivering to', style: AppText.meta),
                         Text(
-                          address.isEmpty ? 'Dhanmondi, Dhaka' : address,
+                          address.isEmpty ? 'Set Address' : address,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.body.copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
+                            color: address.isEmpty ? AppColors.primary : null,
                           ),
                         ),
                       ],
