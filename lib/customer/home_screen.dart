@@ -1,0 +1,620 @@
+// lib/customer/home_screen.dart
+//
+// Customer Home (spec §3.1): greeting + logo header, delivery location,
+// search, promo banner, Shop by category, Best Sellers, Weekend special
+// (only while an admin promotion is live), Fresh Arrivals, Special Offers.
+
+import 'package:flutter/material.dart';
+
+import '../common.dart';
+import '../customer_storefront.dart' show cart, productAvailable;
+import '../theme/app_theme.dart';
+import '../widgets/widgets.dart';
+import 'product_grid.dart';
+import 'store_controller.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
+    super.key,
+    required this.onOpenCategory,
+    required this.onOpenAccount,
+    required this.onOpenOrders,
+    required this.onSignIn,
+  });
+
+  /// Opens the category listing; null = all categories.
+  final void Function(String? categoryId) onOpenCategory;
+  final VoidCallback onOpenAccount;
+  final VoidCallback onOpenOrders;
+  final VoidCallback onSignIn;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    store.start();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String get _greeting {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  List<RowMap> get _searchResults {
+    final q = _search.text.trim().toLowerCase();
+    return store.products.where((p) {
+      final cat = (store.categoryById(p['category_id'])?['name'] ?? '')
+          .toString()
+          .toLowerCase();
+      return (p['name'] ?? '').toString().toLowerCase().contains(q) ||
+          (p['description'] ?? '').toString().toLowerCase().contains(q) ||
+          cat.contains(q);
+    }).toList();
+  }
+
+  /// Available products first, so sections lead with what can be bought.
+  List<RowMap> get _sellable => [
+    ...store.products.where(productAvailable),
+    ...store.products.where((p) => !productAvailable(p)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([store, cart, _search]),
+      builder: (context, _) {
+        final Widget body;
+        if (store.loading && store.products.isEmpty) {
+          body = const Center(child: CircularProgressIndicator());
+        } else if (store.error != null && store.products.isEmpty) {
+          body = ErrorView(message: store.error!, onRetry: store.load);
+        } else {
+          body = RefreshIndicator(
+            color: AppColors.primary,
+            onRefresh: () => store.load(silent: true),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: _slivers(context),
+            ),
+          );
+        }
+        return Scaffold(body: SafeArea(bottom: false, child: body));
+      },
+    );
+  }
+
+  List<Widget> _slivers(BuildContext context) {
+    final searching = _search.text.trim().isNotEmpty;
+    final sellable = _sellable;
+    final newest = [...store.products]
+      ..sort(
+        (a, b) => (b['created_at'] ?? '').toString().compareTo(
+          (a['created_at'] ?? '').toString(),
+        ),
+      );
+    final offers = sellable
+        .where((p) => asDouble(p['discount_percent']) > 0)
+        .toList();
+
+    const gap = SliverToBoxAdapter(child: SizedBox(height: AppSpacing.section));
+
+    return [
+      SliverToBoxAdapter(child: _header()),
+      if (cart.appendTarget != null)
+        SliverToBoxAdapter(child: _appendBanner(cart.appendTarget!)),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.screen,
+            4,
+            AppSpacing.screen,
+            0,
+          ),
+          child: AppSearchBar(controller: _search),
+        ),
+      ),
+      if (searching) ...[
+        const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        SliverToBoxAdapter(
+          child: SectionHeader(
+            title: 'Search results (${_searchResults.length})',
+          ),
+        ),
+        if (_searchResults.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(
+                'No products match “${_search.text.trim()}”.',
+                textAlign: TextAlign.center,
+                style: AppText.body.copyWith(color: AppColors.textSecondary),
+              ),
+            ),
+          )
+        else
+          SliverProductGrid(products: _searchResults),
+      ] else ...[
+        SliverToBoxAdapter(child: _promoBanner()),
+        if (store.categories.isNotEmpty) ...[
+          gap,
+          SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Shop by category',
+              onSeeAll: () => widget.onOpenCategory(null),
+            ),
+          ),
+          _categoryGrid(),
+        ],
+        if (store.products.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(
+                'Products are on their way — please check back soon.',
+                textAlign: TextAlign.center,
+                style: AppText.body.copyWith(color: AppColors.textSecondary),
+              ),
+            ),
+          )
+        else ...[
+          gap,
+          SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Best Sellers',
+              onSeeAll: () => widget.onOpenCategory(null),
+            ),
+          ),
+          SliverProductGrid(products: sellable.take(4).toList()),
+          if (store.promo != null) ...[
+            gap,
+            SliverToBoxAdapter(child: _weekendSpecial(store.promo!)),
+          ],
+          gap,
+          const SliverToBoxAdapter(
+            child: SectionHeader(title: 'Fresh Arrivals'),
+          ),
+          SliverToBoxAdapter(child: _freshArrivals(newest.take(8).toList())),
+          if (offers.isNotEmpty) ...[
+            gap,
+            const SliverToBoxAdapter(
+              child: SectionHeader(title: 'Special Offers'),
+            ),
+            SliverProductGrid(products: offers),
+          ],
+        ],
+      ],
+      // Breathing room above the bottom navigation.
+      const SliverToBoxAdapter(child: SizedBox(height: 32)),
+    ];
+  }
+
+  // ── 1. Header ──────────────────────────────────────────────────────────────
+
+  Widget _header() {
+    final signedIn = db.auth.currentUser != null;
+    final name = store.firstName;
+    final address = (store.profile?['address'] ?? '').toString().trim();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screen,
+        20,
+        AppSpacing.screen,
+        12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name == null ? '$_greeting!' : '$_greeting, $name!',
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textGreeting,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const AppLogo(),
+                  ],
+                ),
+              ),
+              RoundIconButton(
+                icon: Icons.notifications_none_rounded,
+                tooltip: signedIn ? 'Order updates' : 'Sign in for updates',
+                showDot: store.activeOrders > 0,
+                onPressed: signedIn ? widget.onOpenOrders : widget.onSignIn,
+              ),
+              const SizedBox(width: 8),
+              if (signedIn)
+                Semantics(
+                  button: true,
+                  label: 'Account',
+                  child: InkWell(
+                    onTap: widget.onOpenAccount,
+                    customBorder: const CircleBorder(),
+                    child: const CircleAvatar(
+                      radius: 20,
+                      backgroundColor: AppColors.mint,
+                      child: Icon(
+                        Icons.person_outline_rounded,
+                        color: AppColors.primary,
+                        size: 21,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                _SignInButton(onPressed: widget.onSignIn),
+            ],
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: signedIn ? widget.onOpenAccount : widget.onSignIn,
+            borderRadius: BorderRadius.circular(AppRadius.small),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppColors.butterLight,
+                      borderRadius: BorderRadius.circular(AppRadius.small),
+                    ),
+                    child: const Icon(
+                      Icons.location_on_outlined,
+                      size: 17,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Delivering to', style: AppText.meta),
+                        Text(
+                          address.isEmpty ? 'Dhanmondi, Dhaka' : address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 14,
+                    color: AppColors.textPrimary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _appendBanner(RowMap target) => Container(
+    margin: const EdgeInsets.fromLTRB(
+      AppSpacing.screen,
+      0,
+      AppSpacing.screen,
+      12,
+    ),
+    padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+    decoration: BoxDecoration(
+      color: AppColors.mintLight,
+      borderRadius: BorderRadius.circular(AppRadius.button),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Adding products to ${invoiceNumber(target)}',
+            style: AppText.body.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => cart.setAppendTarget(null),
+          child: const Text('Stop'),
+        ),
+      ],
+    ),
+  );
+
+  // ── 3. Promo banner ───────────────────────────────────────────────────────
+
+  Widget _promoBanner() {
+    void shopNow() =>
+        widget.onOpenCategory(store.categoryMatching('veg')?['id'] as String?);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screen,
+        20,
+        AppSpacing.screen,
+        0,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.banner),
+        child: Container(
+          color: AppColors.primary,
+          constraints: const BoxConstraints(minHeight: 190),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerRight,
+                  widthFactor: 0.42,
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (rect) => const LinearGradient(
+                      colors: [Colors.transparent, Colors.black],
+                      stops: [0, 0.35],
+                    ).createShader(rect),
+                    child: const NetImage(
+                      AppImages.homeBanner,
+                      background: AppColors.primary,
+                      fallbackIcon: Icons.eco_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        'FREE DELIVERY',
+                        style: AppText.body.copyWith(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 205),
+                      child: Text(
+                        'Freshness at Your Doorstep',
+                        style: AppText.bannerTitle,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 205),
+                      child: Text(
+                        'Shop fresh groceries and everyday essentials.\n'
+                        'Free delivery over ${taka(kFreeDeliveryAbove)}.',
+                        style: AppText.body.copyWith(
+                          fontSize: 11,
+                          height: 1.8,
+                          color: Colors.white.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Material(
+                      color: AppColors.accent,
+                      borderRadius: BorderRadius.circular(AppRadius.small),
+                      child: InkWell(
+                        onTap: shopNow,
+                        borderRadius: BorderRadius.circular(AppRadius.small),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            'Shop Now',
+                            style: AppText.body.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── 4. Shop by category ───────────────────────────────────────────────────
+
+  Widget _categoryGrid() {
+    final cats = store.categories.take(8).toList();
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+      sliver: SliverLayoutBuilder(
+        builder: (context, c) {
+          final w = (c.crossAxisExtent - 3 * AppSpacing.grid) / 4;
+          final ts = MediaQuery.textScalerOf(context).scale(1);
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              crossAxisSpacing: AppSpacing.grid,
+              mainAxisSpacing: 20,
+              mainAxisExtent: w + 8 + 28 * ts,
+            ),
+            itemCount: cats.length,
+            itemBuilder: (context, i) => CategoryTile.named(
+              (cats[i]['name'] ?? '').toString(),
+              onTap: () => widget.onOpenCategory(cats[i]['id'] as String),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  // ── 6. Weekend special (live admin promotion) ─────────────────────────────
+
+  Widget _weekendSpecial(RowMap promo) {
+    final title = (promo['title'] ?? 'Weekend special').toString();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppColors.promoYellow,
+          borderRadius: BorderRadius.circular(AppRadius.category),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.copyWith(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                      color: AppColors.promoBrown,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Save ${pct(store.flatPct)}%',
+                    style: AppText.screenTitle,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Off your whole order — applied automatically at checkout',
+                    style: AppText.body.copyWith(
+                      fontSize: 11,
+                      color: AppColors.promoBrownText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.image),
+              child: const SizedBox(
+                width: 96,
+                height: 80,
+                child: NetImage(
+                  AppImages.weekendSpecial,
+                  background: AppColors.butterLight,
+                  fallbackIcon: Icons.local_offer_outlined,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── 7. Fresh Arrivals ─────────────────────────────────────────────────────
+
+  Widget _freshArrivals(List<RowMap> items) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth * 0.44;
+        return SizedBox(
+          height: productCardHeight(context, w) + 12,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.screen,
+              0,
+              AppSpacing.screen,
+              12,
+            ),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.grid),
+            itemBuilder: (context, i) =>
+                SizedBox(width: w, child: productCardFor(context, items[i])),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SignInButton extends StatelessWidget {
+  const _SignInButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadius.small);
+    return Material(
+      color: AppColors.primary,
+      borderRadius: radius,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: radius,
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          child: Text(
+            'Sign In',
+            style: AppText.body.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
