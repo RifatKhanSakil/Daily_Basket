@@ -12,7 +12,7 @@ const String kSupabaseAnonKey =
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseAnonKey);
+  await Supabase.initialize(url: kSupabaseUrl, publishableKey: kSupabaseAnonKey);
   runApp(const DailyBasketApp());
 }
 
