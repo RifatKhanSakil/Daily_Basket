@@ -98,8 +98,18 @@ class _Week {
 }
 
 const _monthAbbr = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 String _shortDate(DateTime d) => '${d.day} ${_monthAbbr[d.month - 1]}';
@@ -446,10 +456,13 @@ class _RevenueChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final textStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
-      color: scheme.onSurfaceVariant,
+    final textStyle = Theme.of(
+      context,
+    ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant);
+    final maxRev = weeks.fold<double>(
+      0,
+      (a, w) => w.revenue > a ? w.revenue : a,
     );
-    final maxRev = weeks.fold<double>(0, (a, w) => w.revenue > a ? w.revenue : a);
     final maxY = maxRev <= 0 ? 1000.0 : maxRev * 1.15;
     final interval = maxY / 4;
     final barColor = scheme.primary;
@@ -658,7 +671,8 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     final ok = await confirmDialog(
       context,
       title: 'Delete discount?',
-      message: '"${p['title']}" will be removed. Existing orders keep their '
+      message:
+          '"${p['title']}" will be removed. Existing orders keep their '
           'discount.',
       action: 'Delete',
       destructive: true,
@@ -684,62 +698,10 @@ class _DiscountsTabState extends State<_DiscountsTab> {
   }
 
   Future<void> _editProductDiscount(RowMap prod) async {
-    final ctrl = TextEditingController(
-      text: pct(asDouble(prod['discount_percent'])),
-    );
-    final formKey = GlobalKey<FormState>();
     final value = await showDialog<double>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          final price = asDouble(prod['price']);
-          final d = double.tryParse(ctrl.text.trim());
-          return AlertDialog(
-            title: Text((prod['name'] ?? '').toString()),
-            content: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: ctrl,
-                    autofocus: true,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [_pctFormatter],
-                    onChanged: (_) => setD(() {}),
-                    decoration: InputDecoration(
-                      labelText: 'Product discount',
-                      suffixText: '%',
-                      helperText: (d != null && d >= 0 && d < 100)
-                          ? '${bdt(price)} → ${bdt(round2(price * (1 - d / 100)))}'
-                          : 'Use 0 to remove the discount',
-                    ),
-                    validator: (v) => _validatePct(v, allowZero: true),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (formKey.currentState!.validate()) {
-                    Navigator.pop(ctx, double.parse(ctrl.text.trim()));
-                  }
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          );
-        },
-      ),
+      builder: (_) => _ProductDiscountDialog(product: prod),
     );
-    ctrl.dispose();
     if (value == null) return;
     try {
       await db
@@ -782,7 +744,10 @@ class _DiscountsTabState extends State<_DiscountsTab> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           children: [
-            Text('Occasional flat discount', style: theme.textTheme.titleMedium),
+            Text(
+              'Occasional flat discount',
+              style: theme.textTheme.titleMedium,
+            ),
             const SizedBox(height: 4),
             Text(
               _activeFlat > 0
@@ -818,7 +783,8 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                       _promoState(p),
                       if (asDate(p['starts_at']) case final s?)
                         'from ${fmtDate(s)}',
-                      if (asDate(p['ends_at']) case final e?) 'until ${fmtDate(e)}',
+                      if (asDate(p['ends_at']) case final e?)
+                        'until ${fmtDate(e)}',
                     ].join(' • '),
                   ),
                   trailing: Switch(
@@ -865,6 +831,72 @@ class _DiscountsTabState extends State<_DiscountsTab> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Owns its TextEditingController and disposes it only after the dialog's
+/// closing animation has finished (disposing it earlier crashes Flutter with
+/// "_dependents.isEmpty is not true").
+class _ProductDiscountDialog extends StatefulWidget {
+  const _ProductDiscountDialog({required this.product});
+
+  final RowMap product;
+
+  @override
+  State<_ProductDiscountDialog> createState() => _ProductDiscountDialogState();
+}
+
+class _ProductDiscountDialogState extends State<_ProductDiscountDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _ctrl = TextEditingController(
+    text: pct(asDouble(widget.product['discount_percent'])),
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_formKey.currentState?.validate() ?? false) {
+      Navigator.pop(context, double.parse(_ctrl.text.trim()));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final price = asDouble(widget.product['price']);
+    final d = double.tryParse(_ctrl.text.trim());
+    return AlertDialog(
+      title: Text((widget.product['name'] ?? '').toString()),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [_pctFormatter],
+          onChanged: (_) => setState(() {}),
+          onFieldSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: 'Product discount',
+            suffixText: '%',
+            helperText: (d != null && d >= 0 && d < 100)
+                ? '${bdt(price)} → ${bdt(round2(price * (1 - d / 100)))}'
+                : 'Use 0 to remove the discount',
+          ),
+          validator: (v) => _validatePct(v, allowZero: true),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }
