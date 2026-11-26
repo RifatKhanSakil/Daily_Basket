@@ -10,7 +10,6 @@
 //
 // Product discounts and occasional flat discounts are managed by the Admin.
 
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -720,10 +719,10 @@ class _ProductTile extends StatelessWidget {
 }
 
 class _ProductThumb extends StatelessWidget {
-  const _ProductThumb({this.url, this.size = 56});
+  const _ProductThumb({this.url});
 
   final String? url;
-  final double size;
+  final double size = 56;
 
   @override
   Widget build(BuildContext context) {
