@@ -2,23 +2,22 @@
 //
 // Inventory Manager dashboard for Daily Basket.
 //  - Products:   list / search / filter, create & edit (with image upload to
-//                the `product-images` bucket), quick stock/price/discount edit.
+//                the `product-images` bucket), quick stock/price edit, mark
+//                Out of Stock / Available.
 //  - Categories: add, rename, delete.
-//  - Promotions: create, edit, pause/resume, delete.
+//  - Orders:     confirm pending orders, mark confirmed orders as packed,
+//                dispatch / deliver, download invoices.
 //
-// Assumed columns (adjust the strings below if your schema differs):
-//   categories : id, name
-//   products   : id, name, description, category_id, price, discount_price,
-//                stock_qty, image_url
-//   promotions : id, title, product_id, discount_percent, starts_at, ends_at,
-//                is_active
+// Product discounts and occasional flat discounts are managed by the Admin.
 
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'common.dart';
+import 'staff_orders_view.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config & helpers
@@ -29,30 +28,11 @@ const int _kLowStockThreshold = 10;
 
 const String _tCategories = 'categories';
 const String _tProducts = 'products';
-const String _tPromotions = 'promotions';
 
 SupabaseClient get _db => Supabase.instance.client;
 
-double _asDouble(Object? v) => switch (v) {
-  num n => n.toDouble(),
-  String s => double.tryParse(s) ?? 0.0,
-  _ => 0.0,
-};
-
-double? _asDoubleOrNull(Object? v) => switch (v) {
-  num n => n.toDouble(),
-  String s => double.tryParse(s),
-  _ => null,
-};
-
-int _asInt(Object? v) => switch (v) {
-  num n => n.toInt(),
-  String s => int.tryParse(s) ?? 0,
-  _ => 0,
-};
-
-DateTime? _asDate(Object? v) =>
-    v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
+double _asDouble(Object? v) => asDouble(v);
+int _asInt(Object? v) => asInt(v);
 
 /// 120 -> "120", 99.5 -> "99.50"
 String _plain(double v) =>
@@ -60,62 +40,28 @@ String _plain(double v) =>
 
 String _bdt(double v) => '৳${_plain(v)}';
 
-String _fmtDate(DateTime d) =>
-    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
 String _errorText(Object e) {
-  if (e is PostgrestException) {
-    if (e.code == '23505') return 'That item already exists.';
-    if (e.code == '23503') {
-      return 'This record is still referenced elsewhere (e.g. by orders).';
-    }
-    if (e.code == '42501') {
-      return 'Permission denied — check RLS policies for inventory_manager.';
-    }
-    return e.message;
+  if (e is PostgrestException && e.code == '42501') {
+    return 'Permission denied: ${e.message}';
   }
-  if (e is StorageException) return 'Storage: ${e.message}';
-  if (e is AuthException) return e.message;
-  return e.toString();
+  return errorText(e);
 }
 
-void _toast(BuildContext context, String message, {bool error = false}) {
-  final scheme = Theme.of(context).colorScheme;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? scheme.error : null,
-      ),
-    );
-}
+void _toast(BuildContext context, String message, {bool error = false}) =>
+    toast(context, message, error: error);
 
 Future<bool> _confirm(
   BuildContext context, {
   required String title,
   required String message,
   String action = 'Delete',
-}) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(action),
-        ),
-      ],
-    ),
-  );
-  return ok ?? false;
-}
+}) => confirmDialog(
+  context,
+  title: title,
+  message: message,
+  action: action,
+  destructive: action == 'Delete',
+);
 
 // Validators ------------------------------------------------------------------
 
@@ -127,17 +73,6 @@ String? _validatePrice(String? v) {
   final d = double.tryParse(v?.trim() ?? '');
   if (d == null) return 'Enter a valid amount';
   if (d <= 0) return 'Must be greater than 0';
-  return null;
-}
-
-String? _validateDiscount(String? v, String priceText) {
-  final t = v?.trim() ?? '';
-  if (t.isEmpty) return null; // optional
-  final d = double.tryParse(t);
-  if (d == null) return 'Enter a valid amount';
-  if (d <= 0) return 'Must be > 0 (or leave empty)';
-  final p = double.tryParse(priceText.trim());
-  if (p != null && d >= p) return 'Must be less than the price';
   return null;
 }
 
@@ -216,9 +151,10 @@ class _Product {
     required this.name,
     required this.price,
     required this.stockQty,
+    required this.discountPercent,
+    required this.isAvailable,
     this.description,
     this.categoryId,
-    this.discountPrice,
     this.imageUrl,
   });
 
@@ -228,8 +164,9 @@ class _Product {
     description: m['description']?.toString(),
     categoryId: m['category_id'],
     price: _asDouble(m['price']),
-    discountPrice: _asDoubleOrNull(m['discount_price']),
-    stockQty: _asInt(m['stock_qty']),
+    discountPercent: _asDouble(m['discount_percent']),
+    stockQty: _asInt(m['stock_quantity']),
+    isAvailable: m['is_available'] != false,
     imageUrl: m['image_url']?.toString(),
   );
 
@@ -238,54 +175,16 @@ class _Product {
   final String? description;
   final Object? categoryId;
   final double price;
-  final double? discountPrice;
+  final double discountPercent;
   final int stockQty;
+  final bool isAvailable;
   final String? imageUrl;
 
-  bool get hasDiscount {
-    final d = discountPrice;
-    return d != null && d > 0 && d < price;
-  }
+  bool get hasDiscount => discountPercent > 0;
 
-  double get effectivePrice => hasDiscount ? discountPrice! : price;
-}
+  double get effectivePrice => round2(price * (1 - discountPercent / 100));
 
-class _Promotion {
-  const _Promotion({
-    required this.id,
-    required this.title,
-    required this.productId,
-    required this.discountPercent,
-    required this.isActive,
-    this.startsAt,
-    this.endsAt,
-  });
-
-  factory _Promotion.fromMap(Map<String, dynamic> m) => _Promotion(
-    id: m['id'] as Object,
-    title: (m['title'] ?? '').toString(),
-    productId: m['product_id'],
-    discountPercent: _asDouble(m['discount_percent']),
-    startsAt: _asDate(m['starts_at']),
-    endsAt: _asDate(m['ends_at']),
-    isActive: m['is_active'] == true,
-  );
-
-  final Object id;
-  final String title;
-  final Object? productId;
-  final double discountPercent;
-  final DateTime? startsAt;
-  final DateTime? endsAt;
-  final bool isActive;
-
-  String get status {
-    if (!isActive) return 'Paused';
-    final now = DateTime.now();
-    if (startsAt != null && now.isBefore(startsAt!)) return 'Scheduled';
-    if (endsAt != null && now.isAfter(endsAt!)) return 'Expired';
-    return 'Running';
-  }
+  bool get sellable => isAvailable && stockQty > 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -293,7 +192,10 @@ class _Promotion {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class InventoryManagerDashboardScreen extends StatefulWidget {
-  const InventoryManagerDashboardScreen({super.key});
+  const InventoryManagerDashboardScreen({super.key, this.embedded = false});
+
+  /// True when opened from the admin dashboard (no sign-out button).
+  final bool embedded;
 
   @override
   State<InventoryManagerDashboardScreen> createState() =>
@@ -304,14 +206,22 @@ class _InventoryManagerDashboardScreenState
     extends State<InventoryManagerDashboardScreen> {
   List<_Category> _categories = const [];
   List<_Product> _products = const [];
-  List<_Promotion> _promotions = const [];
   bool _loading = true;
   String? _error;
+  VoidCallback? _unsubscribe;
 
   @override
   void initState() {
     super.initState();
     _loadAll(showSpinner: false); // _loading is already true
+    // Live stock: orders deduct / cancellations restore inventory.
+    _unsubscribe = listenToTables('inventory', ['products'], _reload);
+  }
+
+  @override
+  void dispose() {
+    _unsubscribe?.call();
+    super.dispose();
   }
 
   Future<void> _loadAll({bool showSpinner = true}) async {
@@ -324,20 +234,11 @@ class _InventoryManagerDashboardScreenState
     try {
       final cats = await _db.from(_tCategories).select().order('name');
       final prods = await _db.from(_tProducts).select().order('name');
-      final promos = await _db.from(_tPromotions).select();
-
-      final promoList = promos.map(_Promotion.fromMap).toList()
-        ..sort((a, b) {
-          final ad = a.startsAt ?? DateTime(1970);
-          final bd = b.startsAt ?? DateTime(1970);
-          return bd.compareTo(ad); // newest first
-        });
 
       if (!mounted) return;
       setState(() {
         _categories = cats.map(_Category.fromMap).toList();
         _products = prods.map(_Product.fromMap).toList();
-        _promotions = promoList;
         _loading = false;
         _error = null;
       });
@@ -380,10 +281,8 @@ class _InventoryManagerDashboardScreenState
             products: _products,
             onChanged: _reload,
           ),
-          _PromotionsTab(
-            promotions: _promotions,
-            products: _products,
-            onChanged: _reload,
+          StaffOrdersView(
+            role: widget.embedded ? 'admin' : 'inventory_manager',
           ),
         ],
       );
@@ -391,26 +290,30 @@ class _InventoryManagerDashboardScreenState
 
     return DefaultTabController(
       length: 3,
+      initialIndex: widget.embedded ? 0 : 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Inventory Manager'),
+          title: BrandTitle(
+            subtitle: widget.embedded ? 'Inventory' : 'Inventory Manager',
+          ),
           actions: [
             IconButton(
               tooltip: 'Refresh',
               icon: const Icon(Icons.refresh),
               onPressed: _loading ? null : () => _loadAll(),
             ),
-            IconButton(
-              tooltip: 'Sign out',
-              icon: const Icon(Icons.logout),
-              onPressed: _signOut,
-            ),
+            if (!widget.embedded)
+              IconButton(
+                tooltip: 'Sign out',
+                icon: const Icon(Icons.logout),
+                onPressed: _signOut,
+              ),
           ],
           bottom: const TabBar(
             tabs: [
               Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Products'),
               Tab(icon: Icon(Icons.category_outlined), text: 'Categories'),
-              Tab(icon: Icon(Icons.local_offer_outlined), text: 'Promotions'),
+              Tab(icon: Icon(Icons.receipt_long_outlined), text: 'Orders'),
             ],
           ),
         ),
@@ -512,7 +415,9 @@ class _ProductsTabState extends State<_ProductsTab> {
       if (_categoryFilter != null && p.categoryId != _categoryFilter) {
         return false;
       }
-      if (_lowStockOnly && p.stockQty > _kLowStockThreshold) return false;
+      if (_lowStockOnly && p.sellable && p.stockQty > _kLowStockThreshold) {
+        return false;
+      }
       return true;
     }).toList();
   }
@@ -554,6 +459,26 @@ class _ProductsTabState extends State<_ProductsTab> {
     }
   }
 
+  Future<void> _toggleAvailable(_Product p) async {
+    try {
+      await _db
+          .from(_tProducts)
+          .update({'is_available': !p.isAvailable})
+          .eq('id', p.id);
+      await widget.onChanged();
+      if (mounted) {
+        _toast(
+          context,
+          p.isAvailable
+              ? '${p.name} marked Out of Stock'
+              : '${p.name} is available again',
+        );
+      }
+    } catch (e) {
+      if (mounted) _toast(context, _errorText(e), error: true);
+    }
+  }
+
   Future<void> _delete(_Product p) async {
     final ok = await _confirm(
       context,
@@ -577,7 +502,7 @@ class _ProductsTabState extends State<_ProductsTab> {
   Widget build(BuildContext context) {
     final items = _visible;
     final lowCount = widget.products
-        .where((p) => p.stockQty <= _kLowStockThreshold)
+        .where((p) => !p.sellable || p.stockQty <= _kLowStockThreshold)
         .length;
 
     return Scaffold(
@@ -619,7 +544,7 @@ class _ProductsTabState extends State<_ProductsTab> {
               children: [
                 FilterChip(
                   avatar: const Icon(Icons.warning_amber_rounded, size: 18),
-                  label: Text('Low stock ($lowCount)'),
+                  label: Text('Low / out of stock ($lowCount)'),
                   selected: _lowStockOnly,
                   onSelected: (v) => setState(() => _lowStockOnly = v),
                 ),
@@ -662,6 +587,7 @@ class _ProductsTabState extends State<_ProductsTab> {
                           categoryName: _categoryName(p.categoryId),
                           onTap: () => _quickUpdate(p),
                           onEdit: () => _openForm(p),
+                          onToggleAvailable: () => _toggleAvailable(p),
                           onDelete: () => _delete(p),
                         );
                       },
@@ -680,6 +606,7 @@ class _ProductTile extends StatelessWidget {
     required this.categoryName,
     required this.onTap,
     required this.onEdit,
+    required this.onToggleAvailable,
     required this.onDelete,
   });
 
@@ -687,6 +614,7 @@ class _ProductTile extends StatelessWidget {
   final String categoryName;
   final VoidCallback onTap;
   final VoidCallback onEdit;
+  final VoidCallback onToggleAvailable;
   final VoidCallback onDelete;
 
   @override
@@ -720,7 +648,18 @@ class _ProductTile extends StatelessWidget {
                     color: theme.colorScheme.outline,
                   ),
                 ),
-              _StockBadge(qty: product.stockQty),
+              if (product.hasDiscount)
+                Text(
+                  '-${pct(product.discountPercent)}%',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.green.shade700,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              _StockBadge(
+                qty: product.stockQty,
+                available: product.isAvailable,
+              ),
             ],
           ),
         ],
@@ -733,19 +672,21 @@ class _ProductTile extends StatelessWidget {
               onTap();
             case 'edit':
               onEdit();
+            case 'toggle':
+              onToggleAvailable();
             case 'delete':
               onDelete();
           }
         },
-        itemBuilder: (context) => const [
-          PopupMenuItem(
+        itemBuilder: (context) => [
+          const PopupMenuItem(
             value: 'quick',
             child: ListTile(
               leading: Icon(Icons.tune),
               title: Text('Stock & price'),
             ),
           ),
-          PopupMenuItem(
+          const PopupMenuItem(
             value: 'edit',
             child: ListTile(
               leading: Icon(Icons.edit_outlined),
@@ -753,6 +694,19 @@ class _ProductTile extends StatelessWidget {
             ),
           ),
           PopupMenuItem(
+            value: 'toggle',
+            child: ListTile(
+              leading: Icon(
+                product.isAvailable
+                    ? Icons.remove_shopping_cart_outlined
+                    : Icons.add_shopping_cart,
+              ),
+              title: Text(
+                product.isAvailable ? 'Mark Out of Stock' : 'Mark Available',
+              ),
+            ),
+          ),
+          const PopupMenuItem(
             value: 'delete',
             child: ListTile(
               leading: Icon(Icons.delete_outline),
@@ -797,14 +751,21 @@ class _ProductThumb extends StatelessWidget {
 }
 
 class _StockBadge extends StatelessWidget {
-  const _StockBadge({required this.qty});
+  const _StockBadge({required this.qty, this.available = true});
 
   final int qty;
+  final bool available;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final (String label, Color bg, Color fg) = qty <= 0
+    final (String label, Color bg, Color fg) = !available
+        ? (
+            'Marked out of stock ($qty)',
+            scheme.errorContainer,
+            scheme.onErrorContainer,
+          )
+        : qty <= 0
         ? ('Out of stock', scheme.errorContainer, scheme.onErrorContainer)
         : qty <= _kLowStockThreshold
         ? ('Low: $qty', scheme.tertiaryContainer, scheme.onTertiaryContainer)
@@ -846,18 +807,13 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
   late final TextEditingController _price = TextEditingController(
     text: _plain(widget.product.price),
   );
-  late final TextEditingController _discount = TextEditingController(
-    text: widget.product.discountPrice == null
-        ? ''
-        : _plain(widget.product.discountPrice!),
-  );
+  late bool _available = widget.product.isAvailable;
   bool _saving = false;
 
   @override
   void dispose() {
     _stock.dispose();
     _price.dispose();
-    _discount.dispose();
     super.dispose();
   }
 
@@ -870,16 +826,13 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
-    final discountText = _discount.text.trim();
     try {
       await _db
           .from(_tProducts)
           .update({
-            'stock_qty': int.parse(_stock.text.trim()),
+            'stock_quantity': int.parse(_stock.text.trim()),
             'price': double.parse(_price.text.trim()),
-            'discount_price': discountText.isEmpty
-                ? null
-                : double.parse(discountText),
+            'is_available': _available,
           })
           .eq('id', widget.product.id);
       if (!mounted) return;
@@ -953,20 +906,24 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
                 ),
                 validator: _validatePrice,
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _discount,
-                enabled: !_saving,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+              if (widget.product.hasDiscount)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Admin discount: ${pct(widget.product.discountPercent)}% '
+                    '→ customers pay ${_bdt(widget.product.effectivePrice)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
-                inputFormatters: [_moneyFormatter],
-                decoration: const InputDecoration(
-                  labelText: 'Discount price (optional)',
-                  prefixText: '৳ ',
-                  helperText: 'Leave empty to remove the discount',
-                ),
-                validator: (v) => _validateDiscount(v, _price.text),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Available for sale'),
+                subtitle: const Text('Turn off to mark as Out of Stock'),
+                value: _available,
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() => _available = v),
               ),
             ],
           ),
@@ -1009,8 +966,8 @@ class _ProductFormPageState extends State<_ProductFormPage> {
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _price;
-  late final TextEditingController _discount;
   late final TextEditingController _stock;
+  late bool _available;
   Object? _categoryId;
 
   XFile? _pickedFile;
@@ -1027,9 +984,7 @@ class _ProductFormPageState extends State<_ProductFormPage> {
     _name = TextEditingController(text: p?.name ?? '');
     _description = TextEditingController(text: p?.description ?? '');
     _price = TextEditingController(text: p == null ? '' : _plain(p.price));
-    _discount = TextEditingController(
-      text: p?.discountPrice == null ? '' : _plain(p!.discountPrice!),
-    );
+    _available = p?.isAvailable ?? true;
     _stock = TextEditingController(text: p == null ? '0' : '${p.stockQty}');
     // Only preselect if the category still exists (avoids Dropdown assertion).
     final catId = p?.categoryId;
@@ -1041,7 +996,6 @@ class _ProductFormPageState extends State<_ProductFormPage> {
     _name.dispose();
     _description.dispose();
     _price.dispose();
-    _discount.dispose();
     _stock.dispose();
     super.dispose();
   }
@@ -1118,16 +1072,13 @@ class _ProductFormPageState extends State<_ProductFormPage> {
       }
 
       final description = _description.text.trim();
-      final discountText = _discount.text.trim();
       final payload = <String, dynamic>{
         'name': _name.text.trim(),
         'description': description.isEmpty ? null : description,
         'category_id': _categoryId,
         'price': double.parse(_price.text.trim()),
-        'discount_price': discountText.isEmpty
-            ? null
-            : double.parse(discountText),
-        'stock_qty': int.parse(_stock.text.trim()),
+        'stock_quantity': int.parse(_stock.text.trim()),
+        'is_available': _available,
         'image_url': imageUrl,
       };
 
@@ -1289,36 +1240,33 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextFormField(
-                      controller: _discount,
+                      controller: _stock,
                       enabled: !_saving,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: [_moneyFormatter],
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: const InputDecoration(
-                        labelText: 'Discount price',
-                        prefixText: '৳ ',
-                        hintText: 'Optional',
+                        labelText: 'Stock quantity',
                         border: OutlineInputBorder(),
                       ),
-                      validator: (v) => _validateDiscount(v, _price.text),
+                      validator: _validateStock,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _stock,
-                enabled: !_saving,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Stock quantity',
-                  border: OutlineInputBorder(),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Available for sale'),
+                subtitle: const Text(
+                  'Turn off to mark as Out of Stock. Discounts are set by '
+                  'the Admin.',
                 ),
-                validator: _validateStock,
+                value: _available,
+                onChanged: _saving
+                    ? null
+                    : (v) => setState(() => _available = v),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
                 icon: _saving
@@ -1513,358 +1461,6 @@ class _NameDialogState extends State<_NameDialog> {
         ),
         FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Promotions tab
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PromotionsTab extends StatelessWidget {
-  const _PromotionsTab({
-    required this.promotions,
-    required this.products,
-    required this.onChanged,
-  });
-
-  final List<_Promotion> promotions;
-  final List<_Product> products;
-  final Future<void> Function() onChanged;
-
-  _Product? _productFor(Object? id) =>
-      products.where((p) => p.id == id).firstOrNull;
-
-  Future<void> _openForm(BuildContext context, [_Promotion? promo]) async {
-    if (products.isEmpty) {
-      _toast(context, 'Add a product first.');
-      return;
-    }
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) =>
-            _PromotionFormPage(promotion: promo, products: products),
-      ),
-    );
-    if (saved == true) {
-      await onChanged();
-      if (context.mounted) {
-        _toast(
-          context,
-          promo == null ? 'Promotion created' : 'Promotion updated',
-        );
-      }
-    }
-  }
-
-  Future<void> _toggleActive(BuildContext context, _Promotion p, bool v) async {
-    try {
-      await _db.from(_tPromotions).update({'is_active': v}).eq('id', p.id);
-      await onChanged();
-    } catch (e) {
-      if (context.mounted) _toast(context, _errorText(e), error: true);
-    }
-  }
-
-  Future<void> _delete(BuildContext context, _Promotion p) async {
-    final ok = await _confirm(
-      context,
-      title: 'Delete promotion?',
-      message: '"${p.title.isEmpty ? 'Untitled' : p.title}" will be removed.',
-    );
-    if (!ok || !context.mounted) return;
-    try {
-      await _db.from(_tPromotions).delete().eq('id', p.id);
-      await onChanged();
-      if (context.mounted) _toast(context, 'Promotion deleted');
-    } catch (e) {
-      if (context.mounted) _toast(context, _errorText(e), error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_promotions',
-        onPressed: () => _openForm(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Promotion'),
-      ),
-      body: RefreshIndicator(
-        onRefresh: onChanged,
-        child: promotions.isEmpty
-            ? const _EmptyList(
-                icon: Icons.local_offer_outlined,
-                message: 'No promotions yet.',
-              )
-            : ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 96),
-                itemCount: promotions.length,
-                separatorBuilder: (context, index) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final promo = promotions[index];
-                  final product = _productFor(promo.productId);
-                  final range = [
-                    if (promo.startsAt != null) _fmtDate(promo.startsAt!),
-                    if (promo.endsAt != null) _fmtDate(promo.endsAt!),
-                  ].join(' → ');
-                  return ListTile(
-                    onTap: () => _openForm(context, promo),
-                    onLongPress: () => _delete(context, promo),
-                    leading: _ProductThumb(url: product?.imageUrl, size: 48),
-                    title: Text(
-                      '${promo.title.isEmpty ? 'Untitled' : promo.title} · '
-                      '-${_plain(promo.discountPercent)}%',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          product?.name ?? 'Unknown product',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          range.isEmpty
-                              ? promo.status
-                              : '$range · ${promo.status}',
-                        ),
-                      ],
-                    ),
-                    isThreeLine: true,
-                    trailing: Switch(
-                      value: promo.isActive,
-                      onChanged: (v) => _toggleActive(context, promo, v),
-                    ),
-                  );
-                },
-              ),
-      ),
-    );
-  }
-}
-
-class _PromotionFormPage extends StatefulWidget {
-  const _PromotionFormPage({required this.products, this.promotion});
-
-  final _Promotion? promotion;
-  final List<_Product> products;
-
-  @override
-  State<_PromotionFormPage> createState() => _PromotionFormPageState();
-}
-
-class _PromotionFormPageState extends State<_PromotionFormPage> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _title;
-  late final TextEditingController _percent;
-  Object? _productId;
-  DateTimeRange? _range;
-  bool _active = true;
-  bool _saving = false;
-  String? _rangeError;
-
-  bool get _isEdit => widget.promotion != null;
-
-  @override
-  void initState() {
-    super.initState();
-    final p = widget.promotion;
-    _title = TextEditingController(text: p?.title ?? '');
-    _percent = TextEditingController(
-      text: p == null ? '' : _plain(p.discountPercent),
-    );
-    final pid = p?.productId;
-    _productId = widget.products.any((x) => x.id == pid) ? pid : null;
-    if (p?.startsAt != null && p?.endsAt != null) {
-      _range = DateTimeRange(start: p!.startsAt!, end: p.endsAt!);
-    }
-    _active = p?.isActive ?? true;
-  }
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _percent.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickRange() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 2, 12, 31),
-      initialDateRange:
-          _range ??
-          DateTimeRange(start: now, end: now.add(const Duration(days: 7))),
-    );
-    if (picked != null) {
-      setState(() {
-        _range = picked;
-        _rangeError = null;
-      });
-    }
-  }
-
-  Future<void> _save() async {
-    final formOk = _formKey.currentState?.validate() ?? false;
-    if (_range == null) setState(() => _rangeError = 'Choose a date range');
-    if (!formOk || _range == null) return;
-
-    setState(() => _saving = true);
-    final r = _range!;
-    final start = DateTime(r.start.year, r.start.month, r.start.day);
-    final end = DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59);
-    final payload = <String, dynamic>{
-      'title': _title.text.trim(),
-      'product_id': _productId,
-      'discount_percent': double.parse(_percent.text.trim()),
-      'starts_at': start.toUtc().toIso8601String(),
-      'ends_at': end.toUtc().toIso8601String(),
-      'is_active': _active,
-    };
-    try {
-      final existing = widget.promotion;
-      if (existing == null) {
-        await _db.from(_tPromotions).insert(payload);
-      } else {
-        await _db.from(_tPromotions).update(payload).eq('id', existing.id);
-      }
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _toast(context, _errorText(e), error: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final product = widget.products
-        .where((p) => p.id == _productId)
-        .firstOrNull;
-    final pct = double.tryParse(_percent.text.trim());
-    final preview = (product != null && pct != null && pct > 0 && pct < 100)
-        ? '${_bdt(product.price)} → ${_bdt(product.price * (1 - pct / 100))}'
-        : null;
-
-    return PopScope(
-      canPop: !_saving,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_isEdit ? 'Edit promotion' : 'New promotion'),
-        ),
-        body: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              TextFormField(
-                controller: _title,
-                enabled: !_saving,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  hintText: 'e.g. Weekend Fresh Deal',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Title is required'
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<Object>(
-                initialValue: _productId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Product',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final p in widget.products)
-                    DropdownMenuItem<Object>(
-                      value: p.id,
-                      child: Text(p.name, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: _saving
-                    ? null
-                    : (v) => setState(() => _productId = v),
-                validator: (v) => v == null ? 'Choose a product' : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _percent,
-                enabled: !_saving,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [_moneyFormatter],
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: 'Discount %',
-                  suffixText: '%',
-                  helperText: preview,
-                  border: const OutlineInputBorder(),
-                ),
-                validator: (v) {
-                  final d = double.tryParse(v?.trim() ?? '');
-                  if (d == null) return 'Enter a percentage';
-                  if (d <= 0 || d >= 100) return 'Must be between 0 and 100';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _saving ? null : _pickRange,
-                icon: const Icon(Icons.date_range_outlined),
-                label: Text(
-                  _range == null
-                      ? 'Choose start & end dates'
-                      : '${_fmtDate(_range!.start)} → ${_fmtDate(_range!.end)}',
-                ),
-              ),
-              if (_rangeError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, left: 12),
-                  child: Text(
-                    _rangeError!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Active'),
-                subtitle: const Text('Paused promotions are not applied'),
-                value: _active,
-                onChanged: _saving ? null : (v) => setState(() => _active = v),
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(_isEdit ? 'Save changes' : 'Create promotion'),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
