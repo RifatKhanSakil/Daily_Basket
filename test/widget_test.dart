@@ -50,4 +50,19 @@ void main() {
     expect(invoiceAvailable('confirmed'), isTrue);
     expect(nextStaffStatus('confirmed'), 'packed');
   });
+
+  test('greeting follows the time-of-day schedule', () {
+    String at(int h, int m) => greetingFor(DateTime(2026, 1, 1, h, m));
+    expect(at(5, 29), 'Good night');
+    expect(at(5, 30), 'Good morning');
+    expect(at(11, 59), 'Good morning');
+    expect(at(12, 0), 'Good noon');
+    expect(at(14, 59), 'Good noon');
+    expect(at(15, 0), 'Good afternoon');
+    expect(at(17, 30), 'Good afternoon');
+    expect(at(17, 31), 'Good evening');
+    expect(at(19, 30), 'Good evening');
+    expect(at(19, 31), 'Good night');
+    expect(at(0, 0), 'Good night');
+  });
 }
