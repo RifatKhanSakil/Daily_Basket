@@ -345,8 +345,16 @@ class _OrderCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (invoiceAvailable(status)) ...[
-                    InvoiceButton(orderId: o['id'] as Object, compact: true),
+                  if (status != 'cancelled') ...[
+                    InvoiceButton(
+                      orderId: o['id'] as Object,
+                      compact: true,
+                      enabled: invoiceAvailable(status),
+                      disabledTooltip: confirmAt == null
+                          ? 'Available once the order is confirmed'
+                          : 'Available from ${fmtTime(confirmAt)}, when the '
+                                'order is confirmed',
+                    ),
                     const SizedBox(width: 8),
                   ],
                   const Icon(
