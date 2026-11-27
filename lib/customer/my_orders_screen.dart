@@ -5,6 +5,8 @@
 // onwards). Tapping an order opens its details (cancel while pending, add
 // products until packed).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../common.dart';
@@ -47,6 +49,9 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   _OrderFilter _filter = _OrderFilter.all;
   VoidCallback? _unsubscribe;
 
+  /// Refreshes when the next pending order reaches its 2-minute mark.
+  Timer? _autoConfirmTimer;
+
   @override
   void initState() {
     super.initState();
@@ -66,12 +71,26 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   @override
   void dispose() {
     _unsubscribe?.call();
+    _autoConfirmTimer?.cancel();
     super.dispose();
+  }
+
+  void _scheduleAutoConfirmRefresh() {
+    _autoConfirmTimer?.cancel();
+    final deadlines = _orders.map(autoConfirmAt).whereType<DateTime>().toList()
+      ..sort();
+    if (deadlines.isEmpty) return;
+    final wait = deadlines.first.difference(DateTime.now());
+    _autoConfirmTimer = Timer(
+      (wait.isNegative ? Duration.zero : wait) + const Duration(seconds: 2),
+      _load,
+    );
   }
 
   Future<void> _load() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
+    await runAutoConfirm();
     try {
       final rows = await db
           .from('orders')
@@ -84,6 +103,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
         _loading = false;
         _error = null;
       });
+      _scheduleAutoConfirmRefresh();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -255,8 +275,13 @@ class _OrderCard extends StatelessWidget {
     final radius = BorderRadius.circular(AppRadius.card);
 
     String? hint;
-    if (customerCanCancel(status)) {
-      hint = 'Waiting for confirmation — you can still cancel or add products';
+    final confirmAt = autoConfirmAt(o);
+    if (customerCanCancelOrder(o) && confirmAt != null) {
+      hint =
+          'Confirms automatically at ${fmtTime(confirmAt)} — you can cancel '
+          'or add products until then';
+    } else if (status == 'pending') {
+      hint = 'Being confirmed — you can still add products';
     } else if (customerCanAddItems(status)) {
       hint = 'Confirmed — you can add products until it is packed';
     }

@@ -642,3 +642,38 @@ String greetingFor(DateTime t) {
   if (m > 17 * 60 + 30 && m <= 19 * 60 + 30) return 'Good evening';
   return 'Good night';
 }
+
+// ── Auto-confirm (supabase/auto_confirm_orders.sql) ─────────────────────────
+
+/// Pending orders the store hasn't confirmed are confirmed automatically
+/// after this long; customers can cancel only before then.
+const Duration kAutoConfirmAfter = Duration(minutes: 2);
+
+/// When a pending order will be confirmed automatically (null otherwise).
+DateTime? autoConfirmAt(RowMap order) {
+  if (order['status'] != 'pending') return null;
+  return asDate(order['created_at'])?.add(kAutoConfirmAfter);
+}
+
+/// Customer may cancel: still pending and within the first 2 minutes.
+bool customerCanCancelOrder(RowMap order, {DateTime? now}) {
+  if (!customerCanCancel((order['status'] ?? '').toString())) return false;
+  final at = autoConfirmAt(order);
+  return at == null || (now ?? DateTime.now()).isBefore(at);
+}
+
+/// "2:31 PM"
+String fmtTime(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  return '$h:${two(d.minute)} ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// Confirms overdue pending orders now (backup for the database schedule).
+/// Never throws.
+Future<void> runAutoConfirm() async {
+  try {
+    await db.rpc('auto_confirm_pending_orders');
+  } catch (_) {
+    // Not deployed yet, offline, or signed out — the schedule still runs.
+  }
+}

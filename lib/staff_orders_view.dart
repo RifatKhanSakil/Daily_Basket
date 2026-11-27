@@ -1,7 +1,10 @@
 // lib/staff_orders_view.dart
 //
 // Order list for inventory managers and admins: filter by status, search,
-// live updates, one-tap lifecycle actions and invoice downloads.
+// live updates, one-tap lifecycle actions and invoice downloads. Pending
+// orders older than 2 minutes are confirmed automatically.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -29,22 +32,32 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
   VoidCallback? _unsubscribe;
   final Set<Object> _busy = {};
 
+  /// Backup for the database schedule: confirm overdue orders while open.
+  /// Any change arrives through the realtime listener and reloads the list.
+  Timer? _autoConfirmTicker;
+
   @override
   void initState() {
     super.initState();
     _status = widget.initialStatus;
     _load();
     _unsubscribe = listenToTables('staff-orders', ['orders'], _load);
+    _autoConfirmTicker = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => runAutoConfirm(),
+    );
   }
 
   @override
   void dispose() {
     _unsubscribe?.call();
+    _autoConfirmTicker?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    await runAutoConfirm();
     try {
       final rows = await db
           .from('orders')
