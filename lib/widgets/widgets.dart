@@ -9,6 +9,7 @@ export 'buttons.dart';
 export 'invoice_button.dart';
 export 'category_tile.dart';
 export 'net_image.dart';
+export 'phone_field.dart';
 export 'product_card.dart';
 export 'round_icon_button.dart';
 export 'section_header.dart';

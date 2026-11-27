@@ -128,12 +128,14 @@ void changeCartQty(BuildContext context, RowMap p, int delta) {
 }
 
 /// Pushes the sign-in screen for guests. True when a user is signed in.
+/// (The sign-in screen can also close itself after Google or a code, so
+/// check the session rather than the screen's result.)
 Future<bool> ensureSignedIn(BuildContext context) async {
   if (db.auth.currentUser != null) return true;
-  final ok = await Navigator.of(context).push<bool>(
+  await Navigator.of(context).push<bool>(
     MaterialPageRoute(builder: (_) => const AuthScreen(popOnSuccess: true)),
   );
-  return ok == true && db.auth.currentUser != null;
+  return db.auth.currentUser != null;
 }
 
 Future<RowMap?> fetchMyProfile() async {

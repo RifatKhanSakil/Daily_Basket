@@ -1,28 +1,79 @@
 // lib/customer/auth_screen.dart
 //
 // Sign In / Create Account (spec §3.2) — one screen, toggled.
-// Supabase email + password auth. Sign-up collects full name and phone
-// (digits only, max 11); passwords need at least 8 characters.
-// "Continue with Google" shows a "Coming soon" snackbar.
+//  - Email or mobile number (with country code) + password.
+//  - Create Account: full name, email OR mobile number, password (min 8).
+//  - Forgot Password?: a 6-digit code by email/SMS (works on any device),
+//    then "Set a new password".
+//  - Continue with Google (Supabase OAuth; comes back via the app link).
+// Methods that aren't switched on in Supabase show a clear message.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../auth_links.dart';
+import '../auth_providers.dart';
 import '../common.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
+import 'verify_code_screen.dart';
 
 final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key, this.popOnSuccess = false, this.signUp = false});
+enum AuthMethod { email, phone }
 
-  /// When pushed (e.g. from checkout), pop back with `true` after signing in.
+const String kPhoneUnavailable =
+    "Signing in with a mobile number isn't available yet. Please use your "
+    'email for now.';
+const String kGoogleUnavailable =
+    "Google sign-in isn't set up yet. Please use your email for now.";
+
+/// Supabase's sign-in errors in shopper-friendly words.
+String friendlyAuthError(Object e, {required AuthMethod method}) {
+  final msg = e is AuthException ? e.message : errorText(e);
+  final m = msg.toLowerCase();
+  if (m.contains('invalid login credentials')) {
+    return method == AuthMethod.phone
+        ? 'Wrong mobile number or password.'
+        : 'Wrong email or password.';
+  }
+  if (m.contains('already registered') || m.contains('already exists')) {
+    return method == AuthMethod.phone
+        ? 'An account with this mobile number already exists. Sign in instead.'
+        : 'An account with this email already exists. Sign in instead.';
+  }
+  if (m.contains('phone') &&
+      (m.contains('disabled') ||
+          m.contains('provider') ||
+          m.contains('not enabled'))) {
+    return kPhoneUnavailable;
+  }
+  if (m.contains('provider is not enabled') ||
+      m.contains('unsupported provider')) {
+    return kGoogleUnavailable;
+  }
+  return msg;
+}
+
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({
+    super.key,
+    this.popOnSuccess = false,
+    this.signUp = false,
+    this.loadProviders,
+  });
+
+  /// When pushed (e.g. from checkout), close after signing in.
   final bool popOnSuccess;
 
   /// Open on "Create Account" instead of "Sign In".
   final bool signUp;
+
+  /// Reads which sign-in methods are enabled (tests replace it).
+  final Future<AuthProviders?> Function()? loadProviders;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -36,17 +87,57 @@ class _AuthScreenState extends State<AuthScreen> {
   final _phoneCtrl = TextEditingController();
 
   late bool _isSignUp = widget.signUp;
+  AuthMethod _method = AuthMethod.email;
+  Country _country = kDefaultCountry;
+  AuthProviders? _providers;
   bool _loading = false;
+  bool _closed = false;
   String? _error;
   String? _info;
+  StreamSubscription<AuthState>? _authSub;
+
+  bool get _byPhone => _method == AuthMethod.phone;
+  bool get _phoneOff => _byPhone && _providers?.phone == false;
+
+  @override
+  void initState() {
+    super.initState();
+    (widget.loadProviders ?? loadAuthProviders)().then((p) {
+      if (mounted) setState(() => _providers = p);
+    });
+    // Close as soon as the user is signed in by any route (password, code,
+    // Google). Skipped in widget tests, where Supabase isn't initialised.
+    try {
+      final wasSignedIn = db.auth.currentUser != null;
+      _authSub = db.auth.onAuthStateChange.listen((s) {
+        final signedIn =
+            s.event == AuthChangeEvent.signedIn ||
+            s.event == AuthChangeEvent.passwordRecovery;
+        if (signedIn && s.session != null && !wasSignedIn) _closeSignedIn();
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
+    _authSub?.cancel();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
+  }
+
+  void _closeSignedIn() {
+    if (!widget.popOnSuccess || _closed || !mounted) return;
+    _closed = true;
+    final route = ModalRoute.of(context);
+    final nav = Navigator.of(context);
+    if (route != null && !route.isCurrent) {
+      nav.removeRoute(route); // e.g. "Set a new password" is on top
+    } else {
+      nav.maybePop(true);
+    }
   }
 
   void _toggleMode() => setState(() {
@@ -56,9 +147,25 @@ class _AuthScreenState extends State<AuthScreen> {
     _formKey.currentState?.reset();
   });
 
+  void _setMethod(AuthMethod m) => setState(() {
+    _method = m;
+    _error = null;
+    _info = null;
+  });
+
+  String get _e164 => e164Phone(_country, _phoneCtrl.text);
+
+  void _fail(Object e) {
+    if (mounted) setState(() => _error = friendlyAuthError(e, method: _method));
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_phoneOff) {
+      setState(() => _error = kPhoneUnavailable);
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -66,81 +173,135 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     try {
-      final email = _emailCtrl.text.trim();
       final password = _passwordCtrl.text;
-      Session? session;
-
       if (_isSignUp) {
-        final res = await db.auth.signUp(
-          email: email,
-          password: password,
-          emailRedirectTo: authRedirectUrl(),
-          data: {
-            'full_name': _nameCtrl.text.trim(),
-            'phone': _phoneCtrl.text.trim(),
-          },
-        );
-        session = res.session;
-        if (session == null) {
-          setState(() {
-            _info =
-                'Account created! Check $email for a confirmation link, '
-                'then sign in.';
-            _isSignUp = false;
-          });
+        final name = _nameCtrl.text.trim();
+        final res = _byPhone
+            ? await db.auth.signUp(
+                phone: _e164,
+                password: password,
+                data: {
+                  'full_name': name,
+                  'phone': localPhoneDigits(_country, _phoneCtrl.text),
+                },
+              )
+            : await db.auth.signUp(
+                email: _emailCtrl.text.trim(),
+                password: password,
+                emailRedirectTo: authRedirectUrl(),
+                data: {'full_name': name},
+              );
+        if (res.session == null && mounted) {
+          // Account needs confirming: enter the code we just sent.
+          setState(() => _loading = false);
+          final ok = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => VerifyCodeScreen(
+                email: _byPhone ? null : _emailCtrl.text.trim(),
+                phone: _byPhone ? _e164 : null,
+                purpose: CodePurpose.signUp,
+              ),
+            ),
+          );
+          if (ok == true) _closeSignedIn();
           return;
         }
+      } else if (_byPhone) {
+        await db.auth.signInWithPassword(phone: _e164, password: password);
       } else {
-        final res = await db.auth.signInWithPassword(
-          email: email,
+        await db.auth.signInWithPassword(
+          email: _emailCtrl.text.trim(),
           password: password,
         );
-        session = res.session;
       }
-      if (session != null && mounted && widget.popOnSuccess) {
-        Navigator.of(context).pop(true);
-      }
-    } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      _closeSignedIn();
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
+      _fail(e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _forgotPassword() async {
-    final email = _emailCtrl.text.trim();
-    if (!_emailPattern.hasMatch(email)) {
+    String? problem;
+    if (_byPhone) {
+      if (validatePhoneFor(_country, _phoneCtrl.text) != null) {
+        problem = 'Enter your mobile number above, then tap Forgot Password?';
+      } else if (_phoneOff) {
+        problem = kPhoneUnavailable;
+      }
+    } else if (!_emailPattern.hasMatch(_emailCtrl.text.trim())) {
+      problem = 'Enter your email address above, then tap Forgot Password?';
+    }
+    if (problem != null) {
       setState(() {
         _info = null;
-        _error = 'Enter your email address above, then tap Forgot Password?';
+        _error = problem;
       });
       return;
     }
     setState(() {
       _loading = true;
       _error = null;
+      _info = null;
     });
     try {
-      await db.auth.resetPasswordForEmail(email, redirectTo: authRedirectUrl());
-      if (mounted) {
-        setState(
-          () => _info =
-              'Password reset link sent to $email. Open it on this device '
-              'to set a new password.',
+      final email = _emailCtrl.text.trim();
+      if (_byPhone) {
+        await db.auth.signInWithOtp(phone: _e164, shouldCreateUser: false);
+      } else {
+        await db.auth.resetPasswordForEmail(
+          email,
+          redirectTo: authRedirectUrl(),
         );
       }
-    } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (!mounted) return;
+      setState(() => _loading = false);
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => VerifyCodeScreen(
+            email: _byPhone ? null : email,
+            phone: _byPhone ? _e164 : null,
+            purpose: CodePurpose.resetPassword,
+          ),
+        ),
+      );
     } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
+      _fail(e);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  void _google() => toast(context, 'Google sign-in is coming soon.');
+  Future<void> _google() async {
+    if (_providers?.google == false) {
+      setState(() {
+        _info = null;
+        _error = kGoogleUnavailable;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      // Opens Google in the browser; Supabase brings the user back through
+      // the app link and the sign-in listener above closes this screen.
+      await db.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: authRedirectUrl(),
+        authScreenLaunchMode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      _fail(e);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -163,13 +324,21 @@ class _AuthScreenState extends State<AuthScreen> {
                       const _Hero(),
                       const SizedBox(height: 28),
                       _intro(),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 20),
+                      _methodSwitch(),
+                      const SizedBox(height: 20),
                       ..._fields(),
                       if (_error != null || _info != null) ...[
                         const SizedBox(height: 14),
                         AuthMessage(
                           text: _error ?? _info!,
                           isError: _error != null,
+                        ),
+                      ] else if (_phoneOff) ...[
+                        const SizedBox(height: 14),
+                        const AuthMessage(
+                          text: kPhoneUnavailable,
+                          isError: true,
                         ),
                       ],
                       const SizedBox(height: 20),
@@ -242,6 +411,29 @@ class _AuthScreenState extends State<AuthScreen> {
     ],
   );
 
+  // Email or mobile number
+  Widget _methodSwitch() => Row(
+    children: [
+      Expanded(
+        child: _MethodTab(
+          icon: Icons.mail_outline_rounded,
+          label: 'Email',
+          selected: !_byPhone,
+          onTap: () => _setMethod(AuthMethod.email),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _MethodTab(
+          icon: Icons.smartphone_rounded,
+          label: 'Mobile number',
+          selected: _byPhone,
+          onTap: () => _setMethod(AuthMethod.phone),
+        ),
+      ),
+    ],
+  );
+
   // 4. Form fields (16 between)
   List<Widget> _fields() {
     const gap = SizedBox(height: 16);
@@ -258,30 +450,26 @@ class _AuthScreenState extends State<AuthScreen> {
               (v == null || v.trim().isEmpty) ? 'Enter your full name' : null,
         ),
         gap,
-        AppTextField(
-          label: 'Phone',
-          controller: _phoneCtrl,
-          hint: '01XXXXXXXXX',
-          keyboardType: TextInputType.phone,
-          inputFormatters: kPhoneFormatters,
-          maxLength: 11,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.telephoneNumber],
-          validator: validatePhone,
-        ),
-        gap,
       ],
-      AppTextField(
-        label: 'Email address',
-        controller: _emailCtrl,
-        hint: 'name@example.com',
-        keyboardType: TextInputType.emailAddress,
-        textInputAction: TextInputAction.next,
-        autofillHints: const [AutofillHints.email],
-        validator: (v) => _emailPattern.hasMatch(v?.trim() ?? '')
-            ? null
-            : 'Enter a valid email address',
-      ),
+      if (_byPhone)
+        PhoneField(
+          controller: _phoneCtrl,
+          country: _country,
+          onCountryChanged: (c) => setState(() => _country = c),
+          textInputAction: TextInputAction.next,
+        )
+      else
+        AppTextField(
+          label: 'Email address',
+          controller: _emailCtrl,
+          hint: 'name@example.com',
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.email],
+          validator: (v) => _emailPattern.hasMatch(v?.trim() ?? '')
+              ? null
+              : 'Enter a valid email address',
+        ),
       gap,
       AppTextField(
         label: 'Password',
@@ -459,6 +647,62 @@ class _GoogleBadge extends StatelessWidget {
           fontSize: 14,
           fontWeight: FontWeight.w800,
           color: AppColors.google,
+        ),
+      ),
+    );
+  }
+}
+
+/// One half of the Email / Mobile number switch.
+class _MethodTab extends StatelessWidget {
+  const _MethodTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadius.small);
+    final fg = selected ? AppColors.surface : AppColors.textPrimary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? AppColors.primary : AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.inputBorder,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: AppText.body.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
