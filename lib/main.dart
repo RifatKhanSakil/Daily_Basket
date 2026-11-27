@@ -11,11 +11,9 @@ import 'customer_storefront.dart' show cart;
 
 export 'customer/auth_screen.dart' show AuthScreen;
 import 'inventory_manager_dashboard.dart';
+import 'supabase_config.dart';
 import 'theme/app_theme.dart';
 
-const String kSupabaseUrl = 'https://ecvxnlxyyfanysmksvcn.supabase.co';
-const String kSupabaseAnonKey =
-    'sb_publishable_fHwbP74gi5UxrSFNoLSWkw_ctoD3K0K';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
