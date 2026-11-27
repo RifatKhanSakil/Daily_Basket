@@ -6,14 +6,67 @@
 //    (Basket UI: customer/cart_screen.dart; checkout:
 //    customer/checkout_screen.dart; orders: customer/my_orders_screen.dart.)
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common.dart';
 import 'customer/auth_screen.dart';
 
-/// Basket state lives outside the widget tree so it survives signing in.
+/// Basket state lives outside the widget tree so it survives signing in,
+/// and (with a [storageKey]) is saved on the device so it survives closing
+/// the app.
 class CartController extends ChangeNotifier {
+  CartController({this.storageKey});
+
+  /// SharedPreferences key for the saved basket; null = memory only.
+  final String? storageKey;
+
   final Map<String, int> _qty = {};
+
+  /// Loads the saved basket (call once at startup). Never throws.
+  Future<void> restore() async {
+    final key = storageKey;
+    if (key == null) return;
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(key);
+      if (raw == null) return;
+      final saved = jsonDecode(raw);
+      if (saved is! Map) return;
+      _qty
+        ..clear()
+        ..addAll({
+          for (final e in saved.entries)
+            if (e.value is int && (e.value as int) > 0)
+              e.key.toString(): e.value as int,
+        });
+      notifyListeners();
+    } catch (_) {
+      // A corrupt or unavailable store just means an empty basket.
+    }
+  }
+
+  /// Saves run one after another and each writes the *latest* basket, so
+  /// quick taps can't finish out of order and save an older basket.
+  Future<void> _saving = Future.value();
+
+  void _save() {
+    final key = storageKey;
+    if (key == null) return;
+    _saving = _saving.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (_qty.isEmpty) {
+          await prefs.remove(key);
+        } else {
+          await prefs.setString(key, jsonEncode(_qty));
+        }
+      } catch (_) {
+        // Saving is best-effort; the in-memory basket still works.
+      }
+    });
+  }
 
   /// When set, checkout adds the basket to this existing order.
   RowMap? appendTarget;
@@ -29,12 +82,14 @@ class CartController extends ChangeNotifier {
     } else {
       _qty[id] = qty;
     }
+    _save();
     notifyListeners();
   }
 
   void clear() {
     _qty.clear();
     appendTarget = null;
+    _save();
     notifyListeners();
   }
 
@@ -44,7 +99,7 @@ class CartController extends ChangeNotifier {
   }
 }
 
-final cart = CartController();
+final cart = CartController(storageKey: 'daily_basket.cart.v1');
 
 bool productAvailable(RowMap p) =>
     p['is_available'] != false && asInt(p['stock_quantity']) > 0;
