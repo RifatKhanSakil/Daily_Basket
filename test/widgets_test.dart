@@ -330,4 +330,38 @@ void main() {
     await pumpInApp(t, const AppLogo());
     expect(find.text('FRESH CHOICES. HAPPY LIVING.'), findsNothing);
   });
+
+  group('InvoiceButton', () {
+    testWidgets('enabled pill reads Invoice and is tappable', (t) async {
+      await pumpInApp(t, const InvoiceButton(orderId: 'o1', compact: true));
+      expect(find.text('Invoice'), findsOneWidget);
+      final ink = t.widget<InkWell>(
+        find.descendant(
+          of: find.byType(InvoiceButton),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(ink.onTap, isNotNull);
+    });
+
+    testWidgets('disabled pill is greyed out with an explanation', (t) async {
+      await pumpInApp(
+        t,
+        const InvoiceButton(
+          orderId: 'o1',
+          compact: true,
+          enabled: false,
+          disabledTooltip: 'Available from 2:02 PM',
+        ),
+      );
+      final ink = t.widget<InkWell>(
+        find.descendant(
+          of: find.byType(InvoiceButton),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(ink.onTap, isNull);
+      expect(find.byTooltip('Available from 2:02 PM'), findsOneWidget);
+    });
+  });
 }
