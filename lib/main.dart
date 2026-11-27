@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'admin_dashboard.dart';
 import 'common.dart';
 import 'customer/customer_shell.dart';
+import 'customer/reset_password_screen.dart';
 import 'customer_storefront.dart' show cart;
 
 export 'customer/auth_screen.dart' show AuthScreen;
@@ -24,22 +27,67 @@ Future<void> main() async {
   runApp(const DailyBasketApp());
 }
 
-class DailyBasketApp extends StatelessWidget {
+class DailyBasketApp extends StatefulWidget {
   const DailyBasketApp({super.key, this.home});
 
   /// Overridable for tests.
   final Widget? home;
 
   @override
+  State<DailyBasketApp> createState() => _DailyBasketAppState();
+}
+
+class _DailyBasketAppState extends State<DailyBasketApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<AuthState>? _authSub;
+  bool _resetOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opening the password-reset email link signs the user in with a
+    // recovery session; show "Set a new password" on top of everything.
+    _authSub = db.auth.onAuthStateChange.listen((state) {
+      if (state.event == AuthChangeEvent.passwordRecovery) {
+        _openPasswordReset(state.session?.user.email);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openPasswordReset(String? email) async {
+    if (_resetOpen || !mounted) return;
+    final nav = _navigatorKey.currentState;
+    if (nav == null) {
+      // App opened from the link and not built yet: retry after a frame.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _openPasswordReset(email),
+      );
+      return;
+    }
+    _resetOpen = true;
+    await nav.push(
+      MaterialPageRoute(builder: (_) => ResetPasswordScreen(email: email)),
+    );
+    _resetOpen = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Daily Basket',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       // Centered app column (max 520) on wide windows / Chrome. Wraps the
       // Navigator, so dialogs and bottom sheets stay inside the column too.
       builder: (context, child) => AppShell(child: child ?? const SizedBox()),
-      home: home ?? const AuthGate(),
+      home: widget.home ?? const AuthGate(),
     );
   }
 }

@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../auth_links.dart';
 import '../common.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
@@ -73,6 +74,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final res = await db.auth.signUp(
           email: email,
           password: password,
+          emailRedirectTo: authRedirectUrl(),
           data: {
             'full_name': _nameCtrl.text.trim(),
             'phone': _phoneCtrl.text.trim(),
@@ -121,9 +123,13 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
     });
     try {
-      await db.auth.resetPasswordForEmail(email);
+      await db.auth.resetPasswordForEmail(email, redirectTo: authRedirectUrl());
       if (mounted) {
-        setState(() => _info = 'Password reset link sent to $email.');
+        setState(
+          () => _info =
+              'Password reset link sent to $email. Open it on this device '
+              'to set a new password.',
+        );
       }
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -161,7 +167,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       ..._fields(),
                       if (_error != null || _info != null) ...[
                         const SizedBox(height: 14),
-                        _Message(
+                        AuthMessage(
                           text: _error ?? _info!,
                           isError: _error != null,
                         ),
@@ -459,8 +465,9 @@ class _GoogleBadge extends StatelessWidget {
   }
 }
 
-class _Message extends StatelessWidget {
-  const _Message({required this.text, required this.isError});
+/// Error / success box used by the sign-in and reset-password screens.
+class AuthMessage extends StatelessWidget {
+  const AuthMessage({super.key, required this.text, required this.isError});
 
   final String text;
   final bool isError;
