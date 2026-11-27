@@ -2,16 +2,25 @@
 //
 // Branded PDF invoice (logo top-left, large "Daily Basket" title), available
 // to customers, inventory managers and admins once an order is confirmed.
+// On Android the PDF is saved straight into the phone's Downloads folder.
 
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart' show BuildContext;
+import 'package:flutter/material.dart'
+    show
+        BuildContext,
+        ScaffoldMessenger,
+        SnackBar,
+        SnackBarAction,
+        SnackBarBehavior,
+        Text;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'common.dart';
+import 'invoice_saver.dart';
 
 const _green = PdfColor.fromInt(0xFF2E7D32);
 const _lightGreen = PdfColor.fromInt(0xFFE8F5E9);
@@ -341,10 +350,30 @@ Future<void> downloadInvoice(BuildContext context, Object orderId) async {
         ),
       );
     final bytes = await buildInvoicePdf(order, items);
-    await Printing.sharePdf(
-      bytes: bytes,
-      filename: 'DailyBasket_${invoiceNumber(order)}.pdf',
-    );
+    final fileName = 'DailyBasket_${invoiceNumber(order)}.pdf';
+
+    // Android: save straight into the phone's Downloads folder.
+    final savedUri = await savePdfToDownloads(bytes, fileName);
+    if (savedUri != null) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+            content: Text('Invoice saved to Downloads ($fileName)'),
+            action: SnackBarAction(
+              label: 'Open',
+              onPressed: () => openSavedPdf(savedUri),
+            ),
+          ),
+        );
+      return;
+    }
+
+    // Web: browser download. Desktop / iOS / old Android: save/share sheet.
+    await Printing.sharePdf(bytes: bytes, filename: fileName);
   } catch (e) {
     if (context.mounted) {
       toast(context, 'Could not create invoice: ${errorText(e)}', error: true);
