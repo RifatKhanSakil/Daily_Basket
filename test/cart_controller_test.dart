@@ -4,10 +4,14 @@ import 'package:daily_basket/customer_storefront.dart';
 import 'package:daily_basket/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/fixtures.dart';
 
 void main() {
+  // In-memory SharedPreferences so the global (saved) basket works in tests.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   group('CartController', () {
     late CartController c;
     late int notifications;
@@ -133,6 +137,62 @@ void main() {
       await t.pump();
       expect(cart.isEmpty, isTrue);
       expect(find.text('Mango is out of stock'), findsOneWidget);
+    });
+  });
+
+  group('saved basket (survives closing the app)', () {
+    const key = 'test.cart';
+
+    test('changes are saved and restored', () async {
+      final a = CartController(storageKey: key)
+        ..set('p1', 2)
+        ..set('p2', 1);
+      await pumpEventQueue();
+
+      final b = CartController(storageKey: key);
+      await b.restore();
+      expect(b.items, {'p1': 2, 'p2': 1});
+      expect(a.items, b.items);
+    });
+
+    test('add-to-order mode is not restored', () async {
+      CartController(storageKey: key)
+        ..set('p1', 1)
+        ..setAppendTarget({'id': 'o1'});
+      await pumpEventQueue();
+      final b = CartController(storageKey: key);
+      await b.restore();
+      expect(b.appendTarget, isNull);
+      expect(b.qtyOf('p1'), 1);
+    });
+
+    test('clearing removes the saved basket', () async {
+      CartController(storageKey: key)
+        ..set('p1', 2)
+        ..clear();
+      await pumpEventQueue();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(key), isNull);
+    });
+
+    test('ignores corrupt or invalid saved data', () async {
+      SharedPreferences.setMockInitialValues({key: 'not json'});
+      final c = CartController(storageKey: key);
+      await c.restore();
+      expect(c.isEmpty, isTrue);
+
+      SharedPreferences.setMockInitialValues({
+        key: '{"p1": 2, "p2": 0, "p3": "x", "p4": -1}',
+      });
+      await c.restore();
+      expect(c.items, {'p1': 2});
+    });
+
+    test('a basket without a storage key is never saved', () async {
+      CartController().set('p1', 3);
+      await pumpEventQueue();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys(), isEmpty);
     });
   });
 }

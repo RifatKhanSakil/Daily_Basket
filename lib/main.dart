@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'admin_dashboard.dart';
 import 'common.dart';
 import 'customer/customer_shell.dart';
+import 'customer_storefront.dart' show cart;
 
 export 'customer/auth_screen.dart' show AuthScreen;
 import 'inventory_manager_dashboard.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
     url: kSupabaseUrl,
     publishableKey: kSupabaseAnonKey,
   );
+  await cart.restore(); // basket saved on this device
   runApp(const DailyBasketApp());
 }
 
