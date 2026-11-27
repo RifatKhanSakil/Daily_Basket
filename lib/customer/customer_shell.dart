@@ -94,43 +94,51 @@ class _CustomerShellState extends State<CustomerShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: IndexedStack(
-        index: switch (_tab) {
-          AppTab.categories => 1,
-          AppTab.cart => 2,
-          AppTab.account => 3,
-          _ => 0,
-        },
-        children: [
-          HomeScreen(
-            onOpenCategory: _openCategory,
-            onOpenAccount: _openAccount,
-            onOpenOrders: _openOrders,
-            onSignIn: _signIn,
+    // Android back button: from another tab go to Home first; only Home
+    // leaves the app. Pages pushed on top (checkout, orders…) pop normally.
+    return PopScope(
+      canPop: _tab == AppTab.home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _tab = AppTab.home);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: IndexedStack(
+          index: switch (_tab) {
+            AppTab.categories => 1,
+            AppTab.cart => 2,
+            AppTab.account => 3,
+            _ => 0,
+          },
+          children: [
+            HomeScreen(
+              onOpenCategory: _openCategory,
+              onOpenAccount: _openAccount,
+              onOpenOrders: _openOrders,
+              onSignIn: _signIn,
+            ),
+            CategoryListingScreen(
+              selection: _categorySelection,
+              onBack: () => setState(() => _tab = AppTab.home),
+              onOpenCart: _openCart,
+            ),
+            CartScreen(
+              onBack: () => setState(() => _tab = AppTab.home),
+              onStartShopping: () => _openCategory(null),
+            ),
+            AccountScreen(
+              onBack: () => setState(() => _tab = AppTab.home),
+              onOpenOrders: _openOrders,
+            ),
+          ],
+        ),
+        bottomNavigationBar: ListenableBuilder(
+          listenable: cart,
+          builder: (context, _) => AppBottomNav(
+            current: _tab,
+            cartCount: cart.count,
+            onSelect: _select,
           ),
-          CategoryListingScreen(
-            selection: _categorySelection,
-            onBack: () => setState(() => _tab = AppTab.home),
-            onOpenCart: _openCart,
-          ),
-          CartScreen(
-            onBack: () => setState(() => _tab = AppTab.home),
-            onStartShopping: () => _openCategory(null),
-          ),
-          AccountScreen(
-            onBack: () => setState(() => _tab = AppTab.home),
-            onOpenOrders: _openOrders,
-          ),
-        ],
-      ),
-      bottomNavigationBar: ListenableBuilder(
-        listenable: cart,
-        builder: (context, _) => AppBottomNav(
-          current: _tab,
-          cartCount: cart.count,
-          onSelect: _select,
         ),
       ),
     );
