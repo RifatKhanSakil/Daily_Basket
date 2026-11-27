@@ -556,7 +556,7 @@ begin
       raise exception 'This order is already %', old.status;
     end if;
 
-    if v_uid is not null and not v_staff then
+    if v_uid is not null and not v_staff and not public._in_rpc() then
       -- Customer
       if old.customer_id <> v_uid then
         raise exception 'Order not found' using errcode = '42501';
@@ -568,7 +568,11 @@ begin
         raise exception 'This order was confirmed by the store and can no longer be cancelled'
           using errcode = '42501';
       end if;
-    elsif v_uid is not null then
+      if old.created_at <= now() - interval '2 minutes' then
+        raise exception 'This order was confirmed automatically after 2 minutes and can no longer be cancelled'
+          using errcode = '42501';
+      end if;
+    elsif v_uid is not null and not public._in_rpc() then
       -- Inventory manager / admin: forward-only transitions
       if not ((old.status, new.status) in (
                 ('pending','confirmed'), ('confirmed','packed'),
@@ -686,6 +690,49 @@ begin
     from series s
    where s.ws > v_this - v_weeks * 7
    order by s.ws;
+end $$;
+
+-- -----------------------------------------------------------------------------
+-- 9b. Auto-confirm orders the store hasn't confirmed within 2 minutes
+-- -----------------------------------------------------------------------------
+-- Confirm every order that has been pending for 2 minutes or more.
+--    Only ever moves pending → confirmed, so anyone signed in may call it
+--    (the app calls it when orders are opened, as a backup for the schedule).
+create or replace function public.auto_confirm_pending_orders()
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_count integer;
+begin
+  perform set_config('daily_basket.rpc', 'on', true);
+  update public.orders
+     set status = 'confirmed'
+   where status = 'pending'
+     and created_at <= now() - interval '2 minutes';
+  get diagnostics v_count = row_count;
+  return v_count;
+end $$;
+
+revoke all on function public.auto_confirm_pending_orders() from public, anon;
+grant execute on function public.auto_confirm_pending_orders() to authenticated;
+
+-- Run it every 15 seconds with pg_cron (every minute on older pg_cron).
+--    If pg_cron can't be enabled here, the app's backup call still works;
+--    you can also enable it under Database → Extensions → pg_cron.
+do $$
+begin
+  begin
+    create extension if not exists pg_cron;
+  exception when others then
+    raise notice 'pg_cron is not available (%). Orders will auto-confirm when the app opens orders.', sqlerrm;
+    return;
+  end;
+  begin
+    perform cron.schedule('daily-basket-auto-confirm', '15 seconds',
+                          'select public.auto_confirm_pending_orders()');
+  exception when others then
+    perform cron.schedule('daily-basket-auto-confirm', '* * * * *',
+                          'select public.auto_confirm_pending_orders()');
+  end;
 end $$;
 
 -- -----------------------------------------------------------------------------

@@ -95,4 +95,48 @@ void main() {
       expect(paymentLabel(null), '-');
     });
   });
+
+  group('auto-confirm after 2 minutes', () {
+    final placed = DateTime(2026, 11, 27, 14, 0, 0);
+    RowMap pending() => {
+      'status': 'pending',
+      'created_at': placed.toUtc().toIso8601String(),
+    };
+
+    test('pending orders auto-confirm 2 minutes after being placed', () {
+      expect(kAutoConfirmAfter, const Duration(minutes: 2));
+      expect(autoConfirmAt(pending()), DateTime(2026, 11, 27, 14, 2, 0));
+    });
+
+    test('only pending orders have an auto-confirm time', () {
+      for (final s in kOrderStatuses.where((s) => s != 'pending')) {
+        expect(autoConfirmAt({...pending(), 'status': s}), isNull, reason: s);
+      }
+      expect(autoConfirmAt({'status': 'pending'}), isNull); // no timestamp
+    });
+
+    test('customer can cancel only before the 2-minute mark', () {
+      DateTime at(int m, int s) => DateTime(2026, 11, 27, 14, m, s);
+      expect(customerCanCancelOrder(pending(), now: at(0, 0)), isTrue);
+      expect(customerCanCancelOrder(pending(), now: at(1, 59)), isTrue);
+      expect(customerCanCancelOrder(pending(), now: at(2, 0)), isFalse);
+      expect(customerCanCancelOrder(pending(), now: at(5, 0)), isFalse);
+    });
+
+    test('customer can never cancel once confirmed', () {
+      expect(
+        customerCanCancelOrder({
+          ...pending(),
+          'status': 'confirmed',
+        }, now: placed),
+        isFalse,
+      );
+    });
+
+    test('fmtTime is a 12-hour clock time', () {
+      expect(fmtTime(DateTime(2026, 1, 1, 14, 2)), '2:02 PM');
+      expect(fmtTime(DateTime(2026, 1, 1, 0, 30)), '12:30 AM');
+      expect(fmtTime(DateTime(2026, 1, 1, 12, 0)), '12:00 PM');
+    });
+  });
 }

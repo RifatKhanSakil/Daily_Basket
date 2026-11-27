@@ -1,10 +1,12 @@
 // lib/order_details_page.dart
 //
 // Order details shared by all roles.
-//  - Customer: cancel while pending; add products until packed; invoice once
-//    confirmed.
+//  - Customer: cancel within 2 minutes while pending (it is then confirmed
+//    automatically); add products until packed; invoice once confirmed.
 //  - Inventory manager / admin: advance the lifecycle (confirm → pack →
 //    dispatch → deliver), cancel pending/confirmed orders, download invoice.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -39,6 +41,9 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
   String? _error;
   VoidCallback? _unsubscribe;
 
+  /// Refreshes when a pending order reaches its 2-minute auto-confirm mark.
+  Timer? _autoConfirmTimer;
+
   bool get _isStaff => widget.viewerRole != 'customer';
 
   @override
@@ -57,10 +62,23 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
   @override
   void dispose() {
     _unsubscribe?.call();
+    _autoConfirmTimer?.cancel();
     super.dispose();
   }
 
+  void _scheduleAutoConfirmRefresh(RowMap order) {
+    _autoConfirmTimer?.cancel();
+    final at = autoConfirmAt(order);
+    if (at == null) return;
+    final wait = at.difference(DateTime.now());
+    _autoConfirmTimer = Timer(
+      (wait.isNegative ? Duration.zero : wait) + const Duration(seconds: 2),
+      _load,
+    );
+  }
+
   Future<void> _load() async {
+    await runAutoConfirm();
     try {
       final o = await db
           .from('orders')
@@ -80,6 +98,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         _loading = false;
         _error = null;
       });
+      _scheduleAutoConfirmRefresh(o);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -298,9 +317,15 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     String? text;
     if (!_isStaff) {
       text = switch (status) {
-        'pending' =>
-          'Waiting for the store to confirm. You can still cancel this order '
-              'or add more products.',
+        'pending' => switch (_order == null ? null : autoConfirmAt(_order!)) {
+          final at? when customerCanCancelOrder(_order!) =>
+            'Waiting for the store to confirm. It will be confirmed '
+                'automatically at ${fmtTime(at)} — until then you can cancel '
+                'this order or add more products.',
+          _ =>
+            'Being confirmed now. You can no longer cancel, but you can still '
+                'add products until it is packed.',
+        },
         'confirmed' =>
           'Confirmed by the store — it can no longer be cancelled. You can '
               'still add products until it is packed. Your invoice is ready.',
@@ -312,7 +337,12 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       };
     } else {
       text = switch (status) {
-        'pending' => 'Review the order and confirm it to lock cancellation.',
+        'pending' => switch (_order == null ? null : autoConfirmAt(_order!)) {
+          final at? =>
+            'Review and confirm this order. If not confirmed, it is confirmed '
+                'automatically at ${fmtTime(at)}.',
+          _ => 'Review the order and confirm it to lock cancellation.',
+        },
         'confirmed' =>
           'Customer may still add products. Mark as packed when packing is done.',
         _ => null,
@@ -361,7 +391,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         );
       }
     } else {
-      if (customerCanCancel(status)) {
+      if (customerCanCancelOrder(o)) {
         buttons.add(
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
