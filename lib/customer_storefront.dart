@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common.dart';
 import 'customer/auth_screen.dart';
+import 'customer/store_controller.dart' show store;
 import 'units.dart';
 
 /// Basket state lives outside the widget tree so it survives signing in,
@@ -108,11 +109,25 @@ bool productAvailable(RowMap p) =>
 
 /// Price line for [qty] pieces, or [qty] packs of [packGrams] for weight
 /// products (default pack when not given).
+/// Product discounts are paused while an occasional discount applies.
 PriceLine lineFor(RowMap p, int qty, {int? packGrams}) => PriceLine(
   unitPrice: unitPriceFor(p, packGrams: packGrams),
-  discountPercent: asDouble(p['discount_percent']),
+  discountPercent: effectiveProductDiscount(
+    p['discount_percent'],
+    basketOccasionPercent(),
+  ),
   quantity: qty,
 );
+
+/// Occasion discount the basket is priced with: the one locked into the
+/// order being added to, otherwise the live one.
+double basketOccasionPercent() {
+  final target = cart.appendTarget;
+  if (target != null && target.containsKey('flat_discount_percent')) {
+    return asDouble(target['flat_discount_percent']);
+  }
+  return store.flatPct;
+}
 
 /// Adds (+1) or removes (−1) one piece — or one pack of [packGrams] for
 /// weight products — respecting availability and live stock (all pack sizes

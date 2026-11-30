@@ -55,12 +55,19 @@ declare
   v_unit numeric(10,2);
   v_disc numeric(10,2);
   v_name text;
+  v_occasion numeric(5,2);
+  v_pct  numeric(5,2);
 begin
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Your basket is empty';
   end if;
 
   perform set_config('daily_basket.rpc', 'on', true);
+
+  -- During an occasional discount products sell at their regular price
+  -- and only the occasion discount applies (no stacking).
+  select coalesce(flat_discount_percent, 0) into v_occasion
+    from public.orders where id = p_order_id;
 
   -- One line per product + pack size; lock rows in a stable order.
   for v_item in
@@ -113,13 +120,15 @@ begin
        set stock_quantity = stock_quantity - v_need
      where id = v_prod.id;
 
-    v_disc := round(v_unit * (1 - coalesce(v_prod.discount_percent, 0) / 100), 2);
+    v_pct  := case when coalesce(v_occasion, 0) > 0 then 0
+                   else coalesce(v_prod.discount_percent, 0) end;
+    v_disc := round(v_unit * (1 - v_pct / 100), 2);
 
     insert into public.order_items
       (order_id, product_id, product_name, unit_price, discount_percent,
        discounted_unit_price, quantity, line_total, added_after_confirmation, pack_grams)
     values
-      (p_order_id, v_prod.id, v_name, v_unit, coalesce(v_prod.discount_percent, 0),
+      (p_order_id, v_prod.id, v_name, v_unit, v_pct,
        v_disc, v_item.qty, v_disc * v_item.qty, p_after_confirmation, v_pack);
   end loop;
 end $$;

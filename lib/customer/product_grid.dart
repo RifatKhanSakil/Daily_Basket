@@ -45,7 +45,7 @@ class _CatalogProductCardState extends State<CatalogProductCard> {
     final key = cartKey(id, pack);
     final qty = cart.qtyOf(key);
     final line = lineFor(p, 1, packGrams: pack);
-    final hasDiscount = asDouble(p['discount_percent']) > 0;
+    final hasDiscount = line.discountPercent > 0;
     final remaining = stockOf(p) - basketUsage(cart.items, id);
     final canAddMore = remaining >= stockNeeded(1, pack);
 

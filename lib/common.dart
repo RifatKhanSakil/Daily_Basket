@@ -354,6 +354,12 @@ class PriceBreakdown {
       net > kFreeDeliveryAbove ? 0 : round2(kFreeDeliveryAbove + 1 - net);
 }
 
+/// Product discount that applies to a sale. During an occasional discount
+/// products sell at their regular price and only the occasion discount is
+/// taken off the order — discounts never stack (mirrors _add_order_lines).
+double effectiveProductDiscount(Object? productPercent, double occasionPct) =>
+    occasionPct > 0 ? 0 : asDouble(productPercent);
+
 PriceLine priceLineFromItem(RowMap item) => PriceLine(
   unitPrice: asDouble(item['unit_price']),
   discountPercent: asDouble(item['discount_percent']),

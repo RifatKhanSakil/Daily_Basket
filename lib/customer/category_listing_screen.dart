@@ -123,7 +123,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
         return false;
       }
       if (_quick.contains(_Quick.onSale) &&
-          asDouble(p['discount_percent']) <= 0) {
+          lineFor(p, 1).discountPercent <= 0) {
         return false;
       }
       if (_quick.contains(_Quick.under100) && price(p) >= 100) return false;
@@ -147,9 +147,10 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
         list.sort((a, b) {
           final av = byAvailability(a, b);
           if (av != 0) return av;
-          return asDouble(
-            b['discount_percent'],
-          ).compareTo(asDouble(a['discount_percent']));
+          return lineFor(
+            b,
+            1,
+          ).discountPercent.compareTo(lineFor(a, 1).discountPercent);
         });
       case _Sort.priceLow:
         list.sort((a, b) => price(a).compareTo(price(b)));
