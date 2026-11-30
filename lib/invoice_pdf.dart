@@ -38,6 +38,23 @@ Future<Uint8List?> _loadLogo() async {
   }
 }
 
+pw.ThemeData? _themeCache;
+
+/// Embedded Lato (assets/fonts, SIL Open Font License). The PDF's built-in
+/// Helvetica has no Unicode support: it can't draw "•", "–" or "’" and the
+/// pdf package warns about it on every invoice.
+Future<pw.ThemeData> _loadTheme() async {
+  if (_themeCache != null) return _themeCache!;
+  Future<pw.Font> font(String name) async =>
+      pw.Font.ttf(await rootBundle.load('assets/fonts/Lato-$name.ttf'));
+  return _themeCache = pw.ThemeData.withFont(
+    base: await font('Regular'),
+    bold: await font('Bold'),
+    italic: await font('Italic'),
+    boldItalic: await font('BoldItalic'),
+  );
+}
+
 /// Builds the invoice PDF bytes for [order] and its [items].
 Future<Uint8List> buildInvoicePdf(RowMap order, List<RowMap> items) async {
   final logoBytes = await _loadLogo();
@@ -50,6 +67,7 @@ Future<Uint8List> buildInvoicePdf(RowMap order, List<RowMap> items) async {
   final doc = pw.Document(
     title: 'Daily Basket Invoice $invNo',
     author: 'Daily Basket',
+    theme: await _loadTheme(),
   );
 
   pw.Widget kv(String k, String v) => pw.Padding(
