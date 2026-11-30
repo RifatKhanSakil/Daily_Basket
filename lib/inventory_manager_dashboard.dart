@@ -476,7 +476,10 @@ class _ProductsTab extends StatefulWidget {
 class _ProductsTabState extends State<_ProductsTab> {
   final _search = TextEditingController();
   Object? _categoryFilter;
-  bool _lowStockOnly = false;
+
+  /// null = all, 'low' = low but still sellable, 'out' = cannot be bought.
+  String? _stockFilter;
+  bool _lowestFirst = false;
 
   @override
   void dispose() {
@@ -486,16 +489,25 @@ class _ProductsTabState extends State<_ProductsTab> {
 
   List<_Product> get _visible {
     final q = _search.text.trim().toLowerCase();
-    return widget.products.where((p) {
+    final list = widget.products.where((p) {
       if (q.isNotEmpty && !p.name.toLowerCase().contains(q)) return false;
       // A main group (e.g. Food) includes everything below it.
       if (_categoryFilter != null &&
           !widget.tree.subtreeIds(_categoryFilter).contains(p.categoryId)) {
         return false;
       }
-      if (_lowStockOnly && p.sellable && !p.isLow) return false;
+      if (_stockFilter == 'low' && !(p.sellable && p.isLow)) return false;
+      if (_stockFilter == 'out' && p.sellable) return false;
       return true;
     }).toList();
+    if (_lowestFirst) {
+      // Out of stock first, then the smallest stock (kg compared to pieces).
+      double level(_Product p) => !p.sellable
+          ? -1
+          : (p.isWeight ? p.stockQty / 1000 : p.stockQty * 1.0);
+      list.sort((a, b) => level(a).compareTo(level(b)));
+    }
+    return list;
   }
 
   String _categoryName(Object? id) {
@@ -578,9 +590,10 @@ class _ProductsTabState extends State<_ProductsTab> {
   @override
   Widget build(BuildContext context) {
     final items = _visible;
-    final lowCount = widget.products
-        .where((p) => !p.sellable || p.isLow)
-        .length;
+    final lowCount = widget.products.where((p) => p.sellable && p.isLow).length;
+    final outCount = widget.products.where((p) => !p.sellable).length;
+    void pick(String? f) =>
+        setState(() => _stockFilter = _stockFilter == f ? null : f);
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -599,8 +612,7 @@ class _ProductsTabState extends State<_ProductsTab> {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: 'Search products',
-                prefixIcon: const Icon(Icons.search),
-                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _search.text.isEmpty
                     ? null
                     : IconButton(
@@ -614,16 +626,50 @@ class _ProductsTabState extends State<_ProductsTab> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: [
+                _StatTile(
+                  label: 'All products',
+                  count: widget.products.length,
+                  icon: Icons.inventory_2_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                  selected: _stockFilter == null,
+                  onTap: () => setState(() => _stockFilter = null),
+                ),
+                const SizedBox(width: 8),
+                _StatTile(
+                  label: 'Low stock',
+                  count: lowCount,
+                  icon: Icons.warning_amber_rounded,
+                  color: _StockColors.low,
+                  selected: _stockFilter == 'low',
+                  onTap: () => pick('low'),
+                ),
+                const SizedBox(width: 8),
+                _StatTile(
+                  label: 'Out of stock',
+                  count: outCount,
+                  icon: Icons.remove_shopping_cart_outlined,
+                  color: _StockColors.out,
+                  selected: _stockFilter == 'out',
+                  onTap: () => pick('out'),
+                ),
+              ],
+            ),
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
               children: [
                 FilterChip(
-                  avatar: const Icon(Icons.warning_amber_rounded, size: 18),
-                  label: Text('Low / out of stock ($lowCount)'),
-                  selected: _lowStockOnly,
-                  onSelected: (v) => setState(() => _lowStockOnly = v),
+                  avatar: const Icon(Icons.sort_rounded, size: 18),
+                  label: const Text('Lowest stock first'),
+                  selected: _lowestFirst,
+                  showCheckmark: false,
+                  onSelected: (v) => setState(() => _lowestFirst = v),
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
@@ -652,12 +698,10 @@ class _ProductsTabState extends State<_ProductsTab> {
                       icon: Icons.inventory_2_outlined,
                       message: 'No products match.',
                     )
-                  : ListView.separated(
+                  : ListView.builder(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 96),
+                      padding: const EdgeInsets.only(top: 4, bottom: 96),
                       itemCount: items.length,
-                      separatorBuilder: (context, index) =>
-                          const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final p = items[index];
                         return _ProductTile(
@@ -676,6 +720,16 @@ class _ProductsTabState extends State<_ProductsTab> {
       ),
     );
   }
+}
+
+/// Stock colours: red for low and out of stock, green when healthy.
+abstract final class _StockColors {
+  static const low = Color(0xFFC62828);
+  static const lowBg = Color(0xFFFFEBEE);
+  static const lowBorder = Color(0xFFF5B5B5);
+  static const out = Color(0xFF8E1B1B);
+  static const ok = Color(0xFF1B7A43);
+  static const okBg = Color(0xFFE3F4EA);
 }
 
 class _ProductTile extends StatelessWidget {
@@ -698,98 +752,181 @@ class _ProductTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ListTile(
-      onTap: onTap,
-      isThreeLine: true,
-      leading: _ProductThumb(url: product.imageUrl),
-      title: Text(product.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(categoryName, maxLines: 1, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '${_bdt(product.effectivePrice)}${product.priceSuffix}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+    final needsStock = !product.sellable || product.isLow;
+    final radius = BorderRadius.circular(18);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      child: Material(
+        color: needsStock ? _StockColors.lowBg : theme.colorScheme.surface,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: needsStock
+                    ? _StockColors.lowBorder
+                    : const Color(0xFFEEEADF),
               ),
-              if (product.hasDiscount)
-                Text(
-                  _bdt(product.price),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    decoration: TextDecoration.lineThrough,
-                    color: theme.colorScheme.outline,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ProductThumb(url: product.imageUrl),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          categoryName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: _bdt(product.effectivePrice),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: product.priceSuffix,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                  if (product.hasDiscount) ...[
+                                    const TextSpan(text: ' '),
+                                    TextSpan(
+                                      text: _bdt(product.price),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            decoration:
+                                                TextDecoration.lineThrough,
+                                          ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (product.hasDiscount)
+                              _Pill(
+                                text: '-${pct(product.discountPercent)}%',
+                                bg: const Color(0xFFFFF4D6),
+                                fg: const Color(0xFF8A6100),
+                              ),
+                            _StockBadge(product: product),
+                          ],
+                        ),
+                        if (needsStock) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 32,
+                            child: FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 32),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                backgroundColor: _StockColors.low,
+                                foregroundColor: Colors.white,
+                                textStyle: theme.textTheme.labelMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              onPressed: onTap,
+                              icon: const Icon(
+                                Icons.add_box_outlined,
+                                size: 16,
+                              ),
+                              label: const Text('Restock'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ),
-              if (product.hasDiscount)
-                Text(
-                  '-${pct(product.discountPercent)}%',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.green.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              _StockBadge(product: product),
-            ],
-          ),
-        ],
-      ),
-      trailing: PopupMenuButton<String>(
-        tooltip: 'More',
-        onSelected: (value) {
-          switch (value) {
-            case 'quick':
-              onTap();
-            case 'edit':
-              onEdit();
-            case 'toggle':
-              onToggleAvailable();
-            case 'delete':
-              onDelete();
-          }
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(
-            value: 'quick',
-            child: ListTile(
-              leading: Icon(Icons.tune),
-              title: Text('Stock & price'),
-            ),
-          ),
-          const PopupMenuItem(
-            value: 'edit',
-            child: ListTile(
-              leading: Icon(Icons.edit_outlined),
-              title: Text('Edit details'),
-            ),
-          ),
-          PopupMenuItem(
-            value: 'toggle',
-            child: ListTile(
-              leading: Icon(
-                product.isAvailable
-                    ? Icons.remove_shopping_cart_outlined
-                    : Icons.add_shopping_cart,
-              ),
-              title: Text(
-                product.isAvailable ? 'Mark Out of Stock' : 'Mark Available',
+                  _menu(),
+                ],
               ),
             ),
           ),
-          const PopupMenuItem(
-            value: 'delete',
-            child: ListTile(
-              leading: Icon(Icons.delete_outline),
-              title: Text('Delete'),
+        ),
+      ),
+    );
+  }
+
+  Widget _menu() {
+    return PopupMenuButton<String>(
+      tooltip: 'More',
+      onSelected: (value) {
+        switch (value) {
+          case 'quick':
+            onTap();
+          case 'edit':
+            onEdit();
+          case 'toggle':
+            onToggleAvailable();
+          case 'delete':
+            onDelete();
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem(
+          value: 'quick',
+          child: ListTile(
+            leading: Icon(Icons.tune),
+            title: Text('Stock & price'),
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'edit',
+          child: ListTile(
+            leading: Icon(Icons.edit_outlined),
+            title: Text('Edit details'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'toggle',
+          child: ListTile(
+            leading: Icon(
+              product.isAvailable
+                  ? Icons.remove_shopping_cart_outlined
+                  : Icons.add_shopping_cart,
+            ),
+            title: Text(
+              product.isAvailable ? 'Mark Out of Stock' : 'Mark Available',
             ),
           ),
-        ],
-      ),
+        ),
+        const PopupMenuItem(
+          value: 'delete',
+          child: ListTile(
+            leading: Icon(Icons.delete_outline),
+            title: Text('Delete'),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -809,7 +946,7 @@ class _ProductThumb extends StatelessWidget {
     );
     final u = url;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         width: size,
         height: size,
@@ -832,33 +969,142 @@ class _StockBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final p = product;
     final stock = p.stockText;
-    final (String label, Color bg, Color fg) = !p.isAvailable
+    final (String label, IconData icon, Color bg, Color fg) = !p.isAvailable
         ? (
             'Marked out of stock ($stock)',
-            scheme.errorContainer,
-            scheme.onErrorContainer,
+            Icons.block_rounded,
+            _StockColors.out,
+            Colors.white,
           )
         : !p.sellable
-        ? ('Out of stock', scheme.errorContainer, scheme.onErrorContainer)
+        ? (
+            'Out of stock',
+            Icons.remove_shopping_cart_outlined,
+            _StockColors.out,
+            Colors.white,
+          )
         : p.isLow
-        ? ('Low: $stock', scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        ? (
+            'Low stock: $stock',
+            Icons.warning_amber_rounded,
+            _StockColors.low,
+            Colors.white,
+          )
         : (
-            'Stock: $stock',
-            scheme.secondaryContainer,
-            scheme.onSecondaryContainer,
+            'In stock: $stock',
+            Icons.check_circle_outline_rounded,
+            _StockColors.okBg,
+            _StockColors.ok,
           );
+    return _Pill(text: label, icon: icon, bg: bg, fg: fg);
+  }
+}
+
+/// Small rounded label with an optional icon.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.text,
+    required this.bg,
+    required this.fg,
+    this.icon,
+  });
+
+  final String text;
+  final IconData? icon;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(99),
       ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: fg),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tappable count at the top of the Products tab; filters the list.
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.label,
+    required this.count,
+    required this.icon,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final IconData icon;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(16);
+    return Expanded(
+      child: Material(
+        color: selected ? color : color.withValues(alpha: 0.08),
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 18, color: selected ? Colors.white : color),
+                const SizedBox(height: 6),
+                Text(
+                  '$count',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: selected ? Colors.white : color,
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: selected
+                        ? Colors.white.withValues(alpha: 0.9)
+                        : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
