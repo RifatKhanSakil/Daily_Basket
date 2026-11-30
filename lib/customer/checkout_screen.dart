@@ -1,15 +1,17 @@
 // lib/customer/checkout_screen.dart
 //
 // Checkout (spec §3.4 step 4): delivery details (phone digits only, max 11),
-// payment method (bKash / Bank Transfer / Cash on Delivery) and the order
-// summary, then place_order. The server recalculates prices, discounts,
-// delivery fee and deducts stock atomically.
+// payment method (bKash / Card & Bank online via SSLCommerz, or Cash on
+// Delivery) and the order summary, then place_order. The server recalculates
+// prices, discounts, delivery fee and deducts stock atomically; online orders
+// then open the payment page (lib/payments.dart).
 
 import 'package:flutter/material.dart';
 
 import '../common.dart';
 import '../customer_storefront.dart' show cart, fetchMyProfile;
 import '../order_details_page.dart';
+import '../payments.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 import 'cart_screen.dart';
@@ -79,6 +81,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       cart.clear();
       store.load(silent: true);
       if (!mounted) return;
+      var message = 'Order ${invoiceNumber(result)} placed!';
+      if (isOnlinePayment(_payment)) {
+        final outcome = await payOnline(context, result['id'] as Object);
+        if (!mounted) return;
+        message = outcome == PaymentOutcome.paid
+            ? 'Payment received — order ${invoiceNumber(result)} is confirmed!'
+            : 'Order ${invoiceNumber(result)} saved, but not paid yet. '
+                  'Tap “Pay now” to pay.';
+      }
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
@@ -89,10 +100,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       );
       messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Order ${invoiceNumber(result)} placed!'),
-        ),
+        SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
       );
     } catch (e) {
       if (!mounted) return;
@@ -195,14 +203,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   BasketSummaryCard(breakdown: b),
                   const SizedBox(height: 20),
                   PrimaryButton(
-                    label: 'Place Order • ${taka(b.total)}',
+                    label: isOnlinePayment(_payment)
+                        ? 'Place Order & Pay • ${taka(b.total)}'
+                        : 'Place Order • ${taka(b.total)}',
                     loading: _submitting,
                     onPressed: _placeOrder,
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'You can cancel while the order is pending, and add more '
-                    'products until it is packed.',
+                    isOnlinePayment(_payment)
+                        ? 'Pay on the secure SSLCommerz page and your order is '
+                              'confirmed right away — or pay later from the '
+                              'order page, any time before delivery.'
+                        : 'You can cancel while the order is pending, and add '
+                              'more products until it is packed.',
                     textAlign: TextAlign.center,
                     style: AppText.meta,
                   ),
@@ -228,10 +242,12 @@ class _PaymentOption extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _subtitle => switch (method) {
-    'bkash' => 'Pay to our bKash merchant number once the order is confirmed',
-    'bank' => 'Bank transfer before dispatch',
+    'bkash' => 'Pay now with bKash on the secure SSLCommerz page$_testNote',
+    'bank' => 'Pay now by card or internet banking$_testNote',
     _ => 'Pay in cash when your order arrives',
   };
+
+  static const _testNote = kPaymentsTestMode ? ' (test mode)' : '';
 
   @override
   Widget build(BuildContext context) {

@@ -89,7 +89,7 @@ void main() {
     });
     test('have customer-facing labels', () {
       expect(paymentLabel('bkash'), 'bKash');
-      expect(paymentLabel('bank'), 'Bank Transfer');
+      expect(paymentLabel('bank'), 'Card / Bank');
       expect(paymentLabel('cod'), 'Cash on Delivery');
       expect(paymentLabel('crypto'), 'crypto');
       expect(paymentLabel(null), '-');

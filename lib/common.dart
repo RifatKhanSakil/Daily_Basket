@@ -189,7 +189,7 @@ bool staffCanCancel(String status) =>
 
 const Map<String, String> kPaymentMethods = {
   'bkash': 'bKash',
-  'bank': 'Bank Transfer',
+  'bank': 'Card / Bank',
   'cod': 'Cash on Delivery',
 };
 
@@ -198,9 +198,39 @@ String paymentLabel(Object? pm) =>
 
 IconData paymentIcon(String pm) => switch (pm) {
   'bkash' => Icons.phone_android,
-  'bank' => Icons.account_balance_outlined,
+  'bank' => Icons.credit_card,
   _ => Icons.payments_outlined,
 };
+
+/// The SSLCommerz store is a sandbox: payments are simulated, no real money.
+/// Set to false when the live store keys are in Supabase (and SSLCZ_LIVE=true).
+const bool kPaymentsTestMode = true;
+
+/// bKash and Card / Bank are paid online (SSLCommerz) before delivery.
+bool isOnlinePayment(Object? pm) => pm == 'bkash' || pm == 'bank';
+
+/// What is still owed online (0 for cash orders and fully paid ones).
+double amountDue(RowMap order) {
+  if (!isOnlinePayment(order['payment_method'])) return 0;
+  final due = asDouble(order['total_amount']) - asDouble(order['paid_amount']);
+  return due < 0.005 ? 0 : (due * 100).round() / 100;
+}
+
+/// "bKash • Paid", "Card / Bank • ৳120 due", "Cash on Delivery".
+String paymentSummary(
+  RowMap order, {
+  String Function(num) money = taka,
+  String separator = ' • ',
+}) {
+  final label = paymentLabel(order['payment_method']);
+  if (!isOnlinePayment(order['payment_method'])) return label;
+  final due = amountDue(order);
+  if (due == 0) return '$label${separator}Paid';
+  if (asDouble(order['paid_amount']) > 0) {
+    return '$label$separator${money(due)} due';
+  }
+  return '$label${separator}Unpaid';
+}
 
 // ── Pricing (mirrors recalc_order_totals in SQL) ────────────────────────────
 
