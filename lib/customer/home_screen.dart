@@ -68,7 +68,9 @@ class _HomeScreenState extends State<HomeScreen> {
   List<RowMap> get _searchResults {
     final q = _search.text.trim().toLowerCase();
     return store.products.where((p) {
-      final cat = (store.categoryById(p['category_id'])?['name'] ?? '')
+      // Matches any level: "chilli", "Fresh Vegetables", "Food"…
+      final cat = store.tree
+          .pathLabel(p['category_id'])
           .toString()
           .toLowerCase();
       return (p['name'] ?? '').toString().toLowerCase().contains(q) ||
@@ -370,8 +372,11 @@ class _HomeScreenState extends State<HomeScreen> {
   // ── 3. Promo banner ───────────────────────────────────────────────────────
 
   Widget _promoBanner() {
-    void shopNow() =>
-        widget.onOpenCategory(store.categoryMatching('veg')?['id'] as String?);
+    void shopNow() => widget.onOpenCategory(
+      (store.tree.findByName('Fresh Vegetables') ??
+              store.categoryMatching('veg'))?['id']
+          as String?,
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -483,7 +488,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // ── 4. Shop by category ───────────────────────────────────────────────────
 
   Widget _categoryGrid() {
-    final cats = store.categories.take(8).toList();
+    // Main groups (Food, Baby Food & Care, …); flat lists show all of them.
+    final cats = store.tree.topLevel.take(8).toList();
     return SliverPadding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
       sliver: SliverLayoutBuilder(

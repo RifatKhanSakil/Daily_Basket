@@ -82,18 +82,41 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
 
   void _select(String? id) => widget.selection.value = id;
 
+  /// Back goes up one level (Fresh Vegetables → Fruits & Vegetables → Food
+  /// → All Categories), then to Home.
+  void _back() {
+    final current = widget.selection.value;
+    if (current == null) {
+      widget.onBack();
+    } else {
+      _select(store.tree.parentOf(current) as String?);
+    }
+  }
+
+  /// "Food › Fruits & Vegetables" above the title (parents only).
+  String get _parentPath {
+    final path = store.tree.pathOf(widget.selection.value);
+    if (path.length < 2) return 'FARM-FRESH COLLECTION';
+    return path
+        .take(path.length - 1)
+        .map((c) => (c['name'] ?? '').toString().toUpperCase())
+        .join(' › ');
+  }
+
   RowMap? get _category => store.categoryById(widget.selection.value);
 
   String get _title => (_category?['name'] ?? 'All Categories').toString();
 
   List<RowMap> get _products {
     final catId = widget.selection.value;
+    // The category and everything below it.
+    final inTree = catId == null ? null : store.tree.subtreeIds(catId);
     final q = _search.text.trim().toLowerCase();
     final today = DateUtils.dateOnly(DateTime.now());
     double price(RowMap p) => lineFor(p, 1).discountedUnit;
 
     final list = store.products.where((p) {
-      if (catId != null && p['category_id'] != catId) return false;
+      if (inTree != null && !inTree.contains(p['category_id'])) return false;
       if (q.isNotEmpty &&
           !(p['name'] ?? '').toString().toLowerCase().contains(q) &&
           !(p['description'] ?? '').toString().toLowerCase().contains(q)) {
@@ -211,8 +234,8 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
       children: [
         RoundIconButton(
           icon: Icons.chevron_left_rounded,
-          tooltip: 'Back to Home',
-          onPressed: widget.onBack,
+          tooltip: widget.selection.value == null ? 'Back to Home' : 'Back',
+          onPressed: _back,
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -261,7 +284,9 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'FARM-FRESH COLLECTION',
+          _parentPath,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: AppText.eyebrow.copyWith(fontSize: 10, letterSpacing: 1.2),
         ),
         const SizedBox(height: 6),
@@ -290,28 +315,42 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
   );
 
   // 3. Category chips
-  Widget _categoryChips() => SizedBox(
-    height: 36,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-      children: [
-        AppChoiceChip(
-          label: 'All',
-          selected: widget.selection.value == null,
-          onTap: () => _select(null),
-        ),
-        for (final c in store.categories) ...[
-          const SizedBox(width: 8),
+  /// Chips = "All" + the sub-categories of where we are. On a category
+  /// without sub-categories, its siblings are shown with it selected.
+  Widget _categoryChips() {
+    final tree = store.tree;
+    final current = widget.selection.value;
+    final level = (current == null || tree.hasChildren(current))
+        ? current
+        : tree.parentOf(current);
+    final options = tree.childrenOf(level);
+    if (options.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 36,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+        children: [
           AppChoiceChip(
-            label: (c['name'] ?? '').toString(),
-            selected: widget.selection.value == c['id'],
-            onTap: () => _select(c['id'] as String),
+            label: 'All',
+            selected: current == level,
+            onTap: () => _select(level as String?),
           ),
+          for (final c in options) ...[
+            const SizedBox(width: 8),
+            AppChoiceChip(
+              label: (c['name'] ?? '').toString(),
+              selected: current == c['id'],
+              icon: tree.hasChildren(c['id'])
+                  ? Icons.chevron_right_rounded
+                  : null,
+              onTap: () => _select(c['id'] as String),
+            ),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   // 4. Sort dropdown + Filter toggle
   Widget _sortAndFilter(int count) {

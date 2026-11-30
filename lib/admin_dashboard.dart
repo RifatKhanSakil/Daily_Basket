@@ -625,10 +625,7 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     try {
       final results = await Future.wait<dynamic>([
         db.from('promotions').select().order('created_at', ascending: false),
-        db
-            .from('products')
-            .select('id, name, price, discount_percent, image_url')
-            .order('name'),
+        db.from('products').select().order('name'),
         fetchActiveFlatDiscount(),
       ]);
       if (!mounted) return;
@@ -815,9 +812,10 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                   subtitle: Text(() {
                     final price = asDouble(p['price']);
                     final d = asDouble(p['discount_percent']);
+                    final per = p['unit_type'] == 'weight' ? ' / kg' : '';
                     return d > 0
-                        ? '${bdt(price)} → ${bdt(round2(price * (1 - d / 100)))}'
-                        : bdt(price);
+                        ? '${bdt(price)} → ${bdt(round2(price * (1 - d / 100)))}$per'
+                        : '${bdt(price)}$per';
                   }()),
                   trailing: asDouble(p['discount_percent']) > 0
                       ? Chip(

@@ -15,8 +15,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'category_tree.dart';
 import 'common.dart';
 import 'staff_orders_view.dart';
+import 'units.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config & helpers
@@ -81,6 +83,27 @@ String? _validateStock(String? v) {
   return null;
 }
 
+// Weight products: stock is stored in grams but edited in kg.
+final _kgFormatter = FilteringTextInputFormatter.allow(
+  RegExp(r'^\d*\.?\d{0,3}'),
+);
+
+String? _validateKg(String? v) {
+  final d = double.tryParse(v?.trim() ?? '');
+  if (d == null || d < 0) return 'Enter 0 or more (kg)';
+  return null;
+}
+
+/// 12500 g → "12.5"
+String _kgText(int grams) {
+  final kg = grams / 1000;
+  return kg == kg.truncateToDouble()
+      ? kg.toStringAsFixed(0)
+      : kg.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
+}
+
+int _gramsFromKg(String text) => (double.parse(text.trim()) * 1000).round();
+
 // Storage ---------------------------------------------------------------------
 
 String _extensionOf(String fileName) {
@@ -135,13 +158,32 @@ Future<void> _deleteStorageObjectByUrl(String? publicUrl) async {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _Category {
-  const _Category({required this.id, required this.name});
+  const _Category({
+    required this.id,
+    required this.name,
+    this.parentId,
+    this.depth = 0,
+    this.path = '',
+  });
 
-  factory _Category.fromMap(Map<String, dynamic> m) =>
-      _Category(id: m['id'] as Object, name: (m['name'] ?? '').toString());
+  /// [depth] and [path] ("Food › Fruits & Vegetables") come from the tree.
+  factory _Category.fromMap(
+    Map<String, dynamic> m, {
+    int depth = 0,
+    String path = '',
+  }) => _Category(
+    id: m['id'] as Object,
+    name: (m['name'] ?? '').toString(),
+    parentId: m['parent_id'],
+    depth: depth,
+    path: path.isEmpty ? (m['name'] ?? '').toString() : path,
+  );
 
   final Object id;
   final String name;
+  final Object? parentId;
+  final int depth;
+  final String path;
 }
 
 class _Product {
@@ -152,6 +194,8 @@ class _Product {
     required this.stockQty,
     required this.discountPercent,
     required this.isAvailable,
+    this.unitType = 'piece',
+    this.packSizes = const [],
     this.description,
     this.categoryId,
     this.imageUrl,
@@ -166,6 +210,8 @@ class _Product {
     discountPercent: _asDouble(m['discount_percent']),
     stockQty: _asInt(m['stock_quantity']),
     isAvailable: m['is_available'] != false,
+    unitType: m['unit_type'] == 'weight' ? 'weight' : 'piece',
+    packSizes: packSizesOf(m),
     imageUrl: m['image_url']?.toString(),
   );
 
@@ -177,13 +223,33 @@ class _Product {
   final double discountPercent;
   final int stockQty;
   final bool isAvailable;
+
+  /// 'piece', or 'weight' (price per kg, [stockQty] in grams).
+  final String unitType;
+
+  /// Pack sizes in grams (weight products).
+  final List<int> packSizes;
   final String? imageUrl;
+
+  bool get isWeight => unitType == 'weight';
 
   bool get hasDiscount => discountPercent > 0;
 
   double get effectivePrice => round2(price * (1 - discountPercent / 100));
 
-  bool get sellable => isAvailable && stockQty > 0;
+  /// Can be bought: switched on and at least a piece / the smallest pack.
+  bool get sellable =>
+      isAvailable && stockQty >= (isWeight ? packSizes.first : 1);
+
+  /// Low: ≤ 10 pieces, or ≤ 10 kg for weight products.
+  bool get isLow =>
+      stockQty <= (isWeight ? _kLowStockThreshold * 1000 : _kLowStockThreshold);
+
+  /// "12.5 kg" / "40"
+  String get stockText => isWeight ? packLabel(stockQty) : '$stockQty';
+
+  /// "৳100 / kg" style suffix for the price.
+  String get priceSuffix => isWeight ? ' / kg' : '';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -204,6 +270,7 @@ class InventoryManagerDashboardScreen extends StatefulWidget {
 class _InventoryManagerDashboardScreenState
     extends State<InventoryManagerDashboardScreen> {
   List<_Category> _categories = const [];
+  CategoryTree _tree = CategoryTree(const []);
   List<_Product> _products = const [];
   bool _loading = true;
   String? _error;
@@ -233,10 +300,16 @@ class _InventoryManagerDashboardScreenState
     try {
       final cats = await _db.from(_tCategories).select().order('name');
       final prods = await _db.from(_tProducts).select().order('name');
+      final tree = CategoryTree(List<Map<String, dynamic>>.from(cats));
 
       if (!mounted) return;
       setState(() {
-        _categories = cats.map(_Category.fromMap).toList();
+        _tree = tree;
+        // Tree order (parents before children) with depth and full path.
+        _categories = [
+          for (final (c, depth) in tree.flatten())
+            _Category.fromMap(c, depth: depth, path: tree.pathLabel(c['id'])),
+        ];
         _products = prods.map(_Product.fromMap).toList();
         _loading = false;
         _error = null;
@@ -273,11 +346,13 @@ class _InventoryManagerDashboardScreenState
           _ProductsTab(
             products: _products,
             categories: _categories,
+            tree: _tree,
             onChanged: _reload,
           ),
           _CategoriesTab(
             categories: _categories,
             products: _products,
+            tree: _tree,
             onChanged: _reload,
           ),
           StaffOrdersView(
@@ -385,11 +460,13 @@ class _ProductsTab extends StatefulWidget {
   const _ProductsTab({
     required this.products,
     required this.categories,
+    required this.tree,
     required this.onChanged,
   });
 
   final List<_Product> products;
   final List<_Category> categories;
+  final CategoryTree tree;
   final Future<void> Function() onChanged;
 
   @override
@@ -411,19 +488,20 @@ class _ProductsTabState extends State<_ProductsTab> {
     final q = _search.text.trim().toLowerCase();
     return widget.products.where((p) {
       if (q.isNotEmpty && !p.name.toLowerCase().contains(q)) return false;
-      if (_categoryFilter != null && p.categoryId != _categoryFilter) {
+      // A main group (e.g. Food) includes everything below it.
+      if (_categoryFilter != null &&
+          !widget.tree.subtreeIds(_categoryFilter).contains(p.categoryId)) {
         return false;
       }
-      if (_lowStockOnly && p.sellable && p.stockQty > _kLowStockThreshold) {
-        return false;
-      }
+      if (_lowStockOnly && p.sellable && !p.isLow) return false;
       return true;
     }).toList();
   }
 
-  String _categoryName(Object? id) =>
-      widget.categories.where((c) => c.id == id).firstOrNull?.name ??
-      'Uncategorized';
+  String _categoryName(Object? id) {
+    final path = widget.tree.pathLabel(id);
+    return path.isEmpty ? 'Uncategorized' : path;
+  }
 
   Future<void> _openForm([_Product? product]) async {
     if (widget.categories.isEmpty) {
@@ -501,7 +579,7 @@ class _ProductsTabState extends State<_ProductsTab> {
   Widget build(BuildContext context) {
     final items = _visible;
     final lowCount = widget.products
-        .where((p) => !p.sellable || p.stockQty <= _kLowStockThreshold)
+        .where((p) => !p.sellable || p.isLow)
         .length;
 
     return Scaffold(
@@ -553,7 +631,8 @@ class _ProductsTabState extends State<_ProductsTab> {
                   selected: _categoryFilter == null,
                   onSelected: (_) => setState(() => _categoryFilter = null),
                 ),
-                for (final c in widget.categories)
+                // Main groups only; each includes its sub-categories.
+                for (final c in widget.categories.where((c) => c.depth == 0))
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
                     child: ChoiceChip(
@@ -634,7 +713,7 @@ class _ProductTile extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                _bdt(product.effectivePrice),
+                '${_bdt(product.effectivePrice)}${product.priceSuffix}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -655,10 +734,7 @@ class _ProductTile extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              _StockBadge(
-                qty: product.stockQty,
-                available: product.isAvailable,
-              ),
+              _StockBadge(product: product),
             ],
           ),
         ],
@@ -750,26 +826,27 @@ class _ProductThumb extends StatelessWidget {
 }
 
 class _StockBadge extends StatelessWidget {
-  const _StockBadge({required this.qty, this.available = true});
+  const _StockBadge({required this.product});
 
-  final int qty;
-  final bool available;
+  final _Product product;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final (String label, Color bg, Color fg) = !available
+    final p = product;
+    final stock = p.stockText;
+    final (String label, Color bg, Color fg) = !p.isAvailable
         ? (
-            'Marked out of stock ($qty)',
+            'Marked out of stock ($stock)',
             scheme.errorContainer,
             scheme.onErrorContainer,
           )
-        : qty <= 0
+        : !p.sellable
         ? ('Out of stock', scheme.errorContainer, scheme.onErrorContainer)
-        : qty <= _kLowStockThreshold
-        ? ('Low: $qty', scheme.tertiaryContainer, scheme.onTertiaryContainer)
+        : p.isLow
+        ? ('Low: $stock', scheme.tertiaryContainer, scheme.onTertiaryContainer)
         : (
-            'Stock: $qty',
+            'Stock: $stock',
             scheme.secondaryContainer,
             scheme.onSecondaryContainer,
           );
@@ -800,8 +877,13 @@ class _QuickUpdateDialog extends StatefulWidget {
 
 class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
   final _formKey = GlobalKey<FormState>();
+  bool get _weight => widget.product.isWeight;
+
+  /// Pieces, or kg for weight products.
   late final TextEditingController _stock = TextEditingController(
-    text: '${widget.product.stockQty}',
+    text: _weight
+        ? _kgText(widget.product.stockQty)
+        : '${widget.product.stockQty}',
   );
   late final TextEditingController _price = TextEditingController(
     text: _plain(widget.product.price),
@@ -816,7 +898,14 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
     super.dispose();
   }
 
+  /// [delta] pieces, or [delta] kg for weight products.
   void _bumpStock(int delta) {
+    if (_weight) {
+      final grams = (double.tryParse(_stock.text.trim()) ?? 0) * 1000;
+      final next = grams + delta * 1000;
+      _stock.text = _kgText(next < 0 ? 0 : next.round());
+      return;
+    }
     final current = int.tryParse(_stock.text.trim()) ?? 0;
     final next = current + delta < 0 ? 0 : current + delta;
     _stock.text = '$next';
@@ -829,7 +918,9 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
       await _db
           .from(_tProducts)
           .update({
-            'stock_quantity': int.parse(_stock.text.trim()),
+            'stock_quantity': _weight
+                ? _gramsFromKg(_stock.text)
+                : int.parse(_stock.text.trim()),
             'price': double.parse(_price.text.trim()),
             'is_available': _available,
           })
@@ -856,7 +947,7 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
               Row(
                 children: [
                   IconButton.outlined(
-                    tooltip: '-1',
+                    tooltip: _weight ? '-1 kg' : '-1',
                     onPressed: _saving ? null : () => _bumpStock(-1),
                     icon: const Icon(Icons.remove),
                   ),
@@ -866,15 +957,24 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
                       controller: _stock,
                       enabled: !_saving,
                       textAlign: TextAlign.center,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(labelText: 'Stock qty'),
-                      validator: _validateStock,
+                      keyboardType: _weight
+                          ? const TextInputType.numberWithOptions(decimal: true)
+                          : TextInputType.number,
+                      inputFormatters: [
+                        _weight
+                            ? _kgFormatter
+                            : FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: InputDecoration(
+                        labelText: _weight ? 'Stock (kg)' : 'Stock qty',
+                        suffixText: _weight ? 'kg' : null,
+                      ),
+                      validator: _weight ? _validateKg : _validateStock,
                     ),
                   ),
                   const SizedBox(width: 8),
                   IconButton.outlined(
-                    tooltip: '+1',
+                    tooltip: _weight ? '+1 kg' : '+1',
                     onPressed: _saving ? null : () => _bumpStock(1),
                     icon: const Icon(Icons.add),
                   ),
@@ -886,7 +986,9 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
                 children: [
                   for (final delta in const [-10, 10, 50])
                     ActionChip(
-                      label: Text(delta > 0 ? '+$delta' : '$delta'),
+                      label: Text(
+                        '${delta > 0 ? '+' : ''}$delta${_weight ? ' kg' : ''}',
+                      ),
                       onPressed: _saving ? null : () => _bumpStock(delta),
                     ),
                 ],
@@ -899,8 +1001,8 @@ class _QuickUpdateDialogState extends State<_QuickUpdateDialog> {
                   decimal: true,
                 ),
                 inputFormatters: [_moneyFormatter],
-                decoration: const InputDecoration(
-                  labelText: 'Price (BDT)',
+                decoration: InputDecoration(
+                  labelText: _weight ? 'Price per kg (BDT)' : 'Price (BDT)',
                   prefixText: '৳ ',
                 ),
                 validator: _validatePrice,
@@ -969,6 +1071,13 @@ class _ProductFormPageState extends State<_ProductFormPage> {
   late bool _available;
   Object? _categoryId;
 
+  /// 'piece' or 'weight' (price per kg, stock in kg, pack sizes).
+  late String _unitType;
+  late Set<int> _packs;
+  String? _packError;
+
+  bool get _weight => _unitType == 'weight';
+
   XFile? _pickedFile;
   Uint8List? _pickedBytes;
   bool _removeImage = false;
@@ -984,7 +1093,14 @@ class _ProductFormPageState extends State<_ProductFormPage> {
     _description = TextEditingController(text: p?.description ?? '');
     _price = TextEditingController(text: p == null ? '' : _plain(p.price));
     _available = p?.isAvailable ?? true;
-    _stock = TextEditingController(text: p == null ? '0' : '${p.stockQty}');
+    _unitType = p?.unitType ?? 'piece';
+    _packs = {...?p?.packSizes};
+    if (_packs.isEmpty) _packs = {250, 500, 1000};
+    _stock = TextEditingController(
+      text: p == null
+          ? '0'
+          : (p.isWeight ? _kgText(p.stockQty) : '${p.stockQty}'),
+    );
     // Only preselect if the category still exists (avoids Dropdown assertion).
     final catId = p?.categoryId;
     _categoryId = widget.categories.any((c) => c.id == catId) ? catId : null;
@@ -1056,7 +1172,12 @@ class _ProductFormPageState extends State<_ProductFormPage> {
   }
 
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final formOk = _formKey.currentState?.validate() ?? false;
+    if (_weight && _packs.isEmpty) {
+      setState(() => _packError = 'Choose at least one pack size');
+      return;
+    }
+    if (!formOk) return;
     setState(() => _saving = true);
 
     final existing = widget.product;
@@ -1076,7 +1197,12 @@ class _ProductFormPageState extends State<_ProductFormPage> {
         'description': description.isEmpty ? null : description,
         'category_id': _categoryId,
         'price': double.parse(_price.text.trim()),
-        'stock_quantity': int.parse(_stock.text.trim()),
+        'unit_type': _unitType,
+        'pack_sizes_g': _weight ? (_packs.toList()..sort()) : <int>[],
+        // Weight products keep stock in grams.
+        'stock_quantity': _weight
+            ? _gramsFromKg(_stock.text)
+            : int.parse(_stock.text.trim()),
         'is_available': _available,
         'image_url': imageUrl,
       };
@@ -1196,9 +1322,24 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                   labelText: 'Category',
                   border: OutlineInputBorder(),
                 ),
+                isExpanded: true,
                 items: [
+                  // Indented tree: Food / Fruits & Vegetables / Fresh ...
                   for (final c in widget.categories)
-                    DropdownMenuItem<Object>(value: c.id, child: Text(c.name)),
+                    DropdownMenuItem<Object>(
+                      value: c.id,
+                      child: Text(
+                        '${'    ' * c.depth}${c.name}',
+                        overflow: TextOverflow.ellipsis,
+                        style: c.depth == 0
+                            ? const TextStyle(fontWeight: FontWeight.w700)
+                            : null,
+                      ),
+                    ),
+                ],
+                selectedItemBuilder: (context) => [
+                  for (final c in widget.categories)
+                    Text(c.path, overflow: TextOverflow.ellipsis),
                 ],
                 onChanged: _saving
                     ? null
@@ -1216,7 +1357,74 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              Text('Sold by', style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'piece',
+                    icon: Icon(Icons.inventory_2_outlined),
+                    label: Text('Piece'),
+                  ),
+                  ButtonSegment(
+                    value: 'weight',
+                    icon: Icon(Icons.scale_outlined),
+                    label: Text('Weight (kg)'),
+                  ),
+                ],
+                selected: {_unitType},
+                onSelectionChanged: _saving
+                    ? null
+                    : (v) => setState(() {
+                        final toWeight = v.first == 'weight';
+                        if (toWeight != _weight) {
+                          // Convert the stock figure between pieces and kg.
+                          final n = double.tryParse(_stock.text.trim()) ?? 0;
+                          _stock.text = toWeight
+                              ? _kgText((n * 1000).round())
+                              : '${n.round()}';
+                        }
+                        _unitType = v.first;
+                      }),
+              ),
+              if (_weight) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Pack sizes customers can choose',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final g in const [100, 250, 500, 1000, 2000, 5000])
+                      FilterChip(
+                        label: Text(packLabel(g)),
+                        selected: _packs.contains(g),
+                        onSelected: _saving
+                            ? null
+                            : (on) => setState(() {
+                                on ? _packs.add(g) : _packs.remove(g);
+                                _packError = null;
+                              }),
+                      ),
+                  ],
+                ),
+                if (_packError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 4),
+                    child: Text(
+                      _packError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1228,10 +1436,10 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                         decimal: true,
                       ),
                       inputFormatters: [_moneyFormatter],
-                      decoration: const InputDecoration(
-                        labelText: 'Price',
+                      decoration: InputDecoration(
+                        labelText: _weight ? 'Price per kg' : 'Price',
                         prefixText: '৳ ',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                       validator: _validatePrice,
                     ),
@@ -1241,13 +1449,20 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                     child: TextFormField(
                       controller: _stock,
                       enabled: !_saving,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                        labelText: 'Stock quantity',
-                        border: OutlineInputBorder(),
+                      keyboardType: _weight
+                          ? const TextInputType.numberWithOptions(decimal: true)
+                          : TextInputType.number,
+                      inputFormatters: [
+                        _weight
+                            ? _kgFormatter
+                            : FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: InputDecoration(
+                        labelText: _weight ? 'Stock (kg)' : 'Stock quantity',
+                        suffixText: _weight ? 'kg' : null,
+                        border: const OutlineInputBorder(),
                       ),
-                      validator: _validateStock,
+                      validator: _weight ? _validateKg : _validateStock,
                     ),
                   ),
                 ],
@@ -1293,41 +1508,55 @@ class _CategoriesTab extends StatelessWidget {
   const _CategoriesTab({
     required this.categories,
     required this.products,
+    required this.tree,
     required this.onChanged,
   });
 
+  /// In tree order (parents first), with depth and path.
   final List<_Category> categories;
   final List<_Product> products;
+  final CategoryTree tree;
   final Future<void> Function() onChanged;
 
-  int _productCount(Object id) =>
-      products.where((p) => p.categoryId == id).length;
+  /// Products in this category and every sub-category.
+  int _productCount(Object id) {
+    final ids = tree.subtreeIds(id);
+    return products.where((p) => ids.contains(p.categoryId)).length;
+  }
 
-  Future<void> _addOrRename(BuildContext context, [_Category? category]) async {
-    final name = await showDialog<String>(
+  Future<void> _addOrEdit(
+    BuildContext context, {
+    _Category? category,
+    Object? parentId,
+  }) async {
+    final result = await showDialog<(String, Object?)>(
       context: context,
-      builder: (_) => _NameDialog(
-        title: category == null ? 'New category' : 'Rename category',
-        label: 'Category name',
-        initial: category?.name ?? '',
+      builder: (_) => _CategoryDialog(
+        category: category,
+        initialParent: category?.parentId ?? parentId,
+        categories: categories,
+        tree: tree,
       ),
     );
-    if (name == null || !context.mounted) return;
+    if (result == null || !context.mounted) return;
+    final (name, parent) = result;
     try {
       if (category == null) {
-        await _db.from(_tCategories).insert({'name': name});
+        await _db.from(_tCategories).insert({
+          'name': name,
+          'parent_id': parent,
+          // New categories go to the end of their group.
+          'sort_order': tree.childrenOf(parent).length + 1,
+        });
       } else {
         await _db
             .from(_tCategories)
-            .update({'name': name})
+            .update({'name': name, 'parent_id': parent})
             .eq('id', category.id);
       }
       await onChanged();
       if (context.mounted) {
-        _toast(
-          context,
-          category == null ? 'Category added' : 'Category renamed',
-        );
+        _toast(context, category == null ? 'Category added' : 'Category saved');
       }
     } catch (e) {
       if (context.mounted) _toast(context, _errorText(e), error: true);
@@ -1335,7 +1564,17 @@ class _CategoriesTab extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context, _Category c) async {
-    final count = _productCount(c.id);
+    final subs = tree.childrenOf(c.id).length;
+    if (subs > 0) {
+      _toast(
+        context,
+        'Delete or move the $subs sub-categor${subs == 1 ? 'y' : 'ies'} of '
+        '"${c.name}" first.',
+        error: true,
+      );
+      return;
+    }
+    final count = products.where((p) => p.categoryId == c.id).length;
     if (count > 0) {
       _toast(
         context,
@@ -1347,7 +1586,7 @@ class _CategoriesTab extends StatelessWidget {
     final ok = await _confirm(
       context,
       title: 'Delete category?',
-      message: '"${c.name}" will be removed.',
+      message: '"${c.path}" will be removed.',
     );
     if (!ok || !context.mounted) return;
     try {
@@ -1361,10 +1600,11 @@ class _CategoriesTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab_categories',
-        onPressed: () => _addOrRename(context),
+        onPressed: () => _addOrEdit(context),
         icon: const Icon(Icons.add),
         label: const Text('Category'),
       ),
@@ -1383,19 +1623,69 @@ class _CategoriesTab extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final c = categories[index];
                   final count = _productCount(c.id);
+                  final subs = tree.childrenOf(c.id).length;
+                  final top = c.depth == 0;
                   return ListTile(
-                    leading: CircleAvatar(
-                      child: Text(
-                        c.name.isEmpty ? '?' : c.name[0].toUpperCase(),
-                      ),
+                    contentPadding: EdgeInsets.only(
+                      left: 16.0 + c.depth * 24,
+                      right: 4,
                     ),
-                    title: Text(c.name),
-                    subtitle: Text('$count product${count == 1 ? '' : 's'}'),
-                    onTap: () => _addOrRename(context, c),
-                    trailing: IconButton(
-                      tooltip: 'Delete',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => _delete(context, c),
+                    leading: top
+                        ? CircleAvatar(
+                            child: Text(
+                              c.name.isEmpty ? '?' : c.name[0].toUpperCase(),
+                            ),
+                          )
+                        : Icon(
+                            subs > 0
+                                ? Icons.folder_outlined
+                                : Icons.subdirectory_arrow_right_rounded,
+                            color: scheme.outline,
+                          ),
+                    title: Text(
+                      c.name,
+                      style: top
+                          ? const TextStyle(fontWeight: FontWeight.w700)
+                          : null,
+                    ),
+                    subtitle: Text(
+                      [
+                        '$count product${count == 1 ? '' : 's'}',
+                        if (subs > 0)
+                          '$subs sub-categor${subs == 1 ? 'y' : 'ies'}',
+                      ].join(' · '),
+                    ),
+                    onTap: () => _addOrEdit(context, category: c),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'More',
+                      onSelected: (v) => switch (v) {
+                        'sub' => _addOrEdit(context, parentId: c.id),
+                        'edit' => _addOrEdit(context, category: c),
+                        _ => _delete(context, c),
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'sub',
+                          child: ListTile(
+                            leading: Icon(Icons.create_new_folder_outlined),
+                            title: Text('Add sub-category'),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: ListTile(
+                            leading: Icon(Icons.edit_outlined),
+                            title: Text('Rename / move'),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            leading: Icon(Icons.delete_outline),
+                            title: Text('Delete'),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -1405,26 +1695,36 @@ class _CategoriesTab extends StatelessWidget {
   }
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({
-    required this.title,
-    required this.label,
-    required this.initial,
+/// Name + optional parent ("Top level" or any category that isn't this one
+/// or below it). Pops with (name, parentId).
+class _CategoryDialog extends StatefulWidget {
+  const _CategoryDialog({
+    required this.categories,
+    required this.tree,
+    this.category,
+    this.initialParent,
   });
 
-  final String title;
-  final String label;
-  final String initial;
+  final List<_Category> categories;
+  final CategoryTree tree;
+  final _Category? category;
+  final Object? initialParent;
 
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<_CategoryDialog> createState() => _CategoryDialogState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
+class _CategoryDialogState extends State<_CategoryDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
+    text: widget.category?.name ?? '',
   );
+  late Object? _parent = widget.initialParent;
+
+  /// A category can't be moved under itself or its own sub-categories.
+  late final Set<Object?> _blocked = widget.category == null
+      ? const {}
+      : widget.tree.subtreeIds(widget.category!.id);
 
   @override
   void dispose() {
@@ -1434,23 +1734,59 @@ class _NameDialogState extends State<_NameDialog> {
 
   void _submit() {
     if (_formKey.currentState?.validate() ?? false) {
-      Navigator.of(context).pop(_controller.text.trim());
+      Navigator.of(context).pop((_controller.text.trim(), _parent));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final options = widget.categories
+        .where((c) => !_blocked.contains(c.id))
+        .toList();
+    if (!options.any((c) => c.id == _parent)) _parent = null;
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(widget.category == null ? 'New category' : 'Edit category'),
       content: Form(
         key: _formKey,
-        child: TextFormField(
-          controller: _controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(labelText: widget.label),
-          validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-          onFieldSubmitted: (_) => _submit(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Category name'),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Required' : null,
+              onFieldSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<Object?>(
+              initialValue: _parent,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Inside'),
+              items: [
+                const DropdownMenuItem<Object?>(
+                  value: null,
+                  child: Text('Top level (main group)'),
+                ),
+                for (final c in options)
+                  DropdownMenuItem<Object?>(
+                    value: c.id,
+                    child: Text(
+                      '${'    ' * c.depth}${c.name}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              selectedItemBuilder: (context) => [
+                const Text('Top level (main group)'),
+                for (final c in options)
+                  Text(c.path, overflow: TextOverflow.ellipsis),
+              ],
+              onChanged: (v) => setState(() => _parent = v),
+            ),
+          ],
         ),
       ),
       actions: [

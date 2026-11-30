@@ -9,10 +9,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../category_tree.dart';
 import '../common.dart';
 
 class StoreController extends ChangeNotifier {
   List<RowMap> categories = const [];
+
+  /// Parent/child view of [categories] (rebuilt when they change).
+  CategoryTree get tree {
+    if (!identical(_treeSource, categories)) {
+      _treeSource = categories;
+      _tree = CategoryTree(categories);
+    }
+    return _tree;
+  }
+
+  List<RowMap>? _treeSource;
+  CategoryTree _tree = CategoryTree(const []);
   List<RowMap> products = const [];
   RowMap? profile;
 
