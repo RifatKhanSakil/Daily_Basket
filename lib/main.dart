@@ -8,12 +8,12 @@ import 'common.dart';
 import 'customer/customer_shell.dart';
 import 'customer/reset_password_screen.dart';
 import 'customer_storefront.dart' show cart;
+import 'delivery_dashboard.dart';
 
 export 'customer/auth_screen.dart' show AuthScreen;
 import 'inventory_manager_dashboard.dart';
 import 'supabase_config.dart';
 import 'theme/app_theme.dart';
-
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +178,8 @@ class _RoleRouterScreenState extends State<RoleRouterScreen> {
             return const AdminDashboardScreen();
           case 'inventory_manager':
             return const InventoryManagerDashboardScreen();
+          case 'delivery':
+            return const DeliveryDashboardScreen();
           default:
             return const CustomerShell();
         }

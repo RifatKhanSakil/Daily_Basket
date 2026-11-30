@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'common.dart';
+import 'delivery_code.dart';
 import 'invoice_pdf.dart';
 import 'order_details_page.dart';
 
@@ -97,6 +98,11 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
 
   Future<void> _advance(RowMap o, String next) async {
     final id = o['id'] as Object;
+    if (next == 'delivered') {
+      // Only the customer's delivery code can mark an order delivered.
+      if (await showDeliveryCodeDialog(context, o)) await _load();
+      return;
+    }
     setState(() => _busy.add(id));
     try {
       await db.from('orders').update({'status': next}).eq('id', id);

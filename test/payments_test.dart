@@ -36,6 +36,21 @@ void main() {
     });
   });
 
+  group('amountToCollect (cash at the door)', () {
+    test('cash orders collect the whole total', () {
+      expect(amountToCollect(onlineOrder(method: 'cod')), 528.88);
+    });
+    test('paid online orders collect nothing', () {
+      expect(amountToCollect(onlineOrder(paid: 528.88)), 0);
+    });
+    test('products added after paying online are collected in cash', () {
+      expect(amountToCollect(onlineOrder(total: 628.88, paid: 528.88)), 100);
+    });
+    test('unpaid online orders collect what is still due', () {
+      expect(amountToCollect(onlineOrder(method: 'bank')), 528.88);
+    });
+  });
+
   group('paymentSummary', () {
     test('shows paid, due or unpaid', () {
       expect(paymentSummary(onlineOrder()), 'bKash • Unpaid');

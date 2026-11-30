@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../common.dart';
 import '../customer_storefront.dart';
+import '../order_details_page.dart' show customerAddItemsHandler;
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 import 'account_screen.dart';
@@ -33,10 +34,14 @@ class _CustomerShellState extends State<CustomerShell> {
   void initState() {
     super.initState();
     store.start();
+    customerAddItemsHandler = _startAddingTo;
   }
 
   @override
   void dispose() {
+    if (customerAddItemsHandler == _startAddingTo) {
+      customerAddItemsHandler = null;
+    }
     _categorySelection.dispose();
     super.dispose();
   }

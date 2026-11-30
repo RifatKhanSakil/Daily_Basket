@@ -15,6 +15,7 @@ import '../common.dart';
 import '../customer_storefront.dart'
     show cart, changeCartQty, ensureSignedIn, lineFor, productAvailable;
 import '../order_details_page.dart';
+import '../payments.dart';
 import '../theme/app_theme.dart';
 import '../units.dart';
 import '../widgets/widgets.dart';
@@ -147,6 +148,19 @@ class _CartScreenState extends State<CartScreen> {
       cart.clear();
       store.load(silent: true);
       if (!mounted) return;
+      var message =
+          'Products added — new total ${taka(asDouble(result['total_amount']))}';
+      // Paid online already: pay for the added products straight away, the
+      // same way as at checkout (or later with "Pay rest").
+      final due = amountDue(result);
+      if (due > 0) {
+        final outcome = await payOnline(context, result['id'] as Object);
+        if (!mounted) return;
+        message = outcome == PaymentOutcome.paid
+            ? 'Products added and ${taka(due)} paid.'
+            : 'Products added. ${taka(due)} is still to be paid — tap '
+                  '“Pay rest” any time before delivery.';
+      }
       setState(() => _submitting = false);
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).push(
@@ -158,12 +172,7 @@ class _CartScreenState extends State<CartScreen> {
         ),
       );
       messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Products added — new total ${taka(asDouble(result['total_amount']))}',
-          ),
-        ),
+        SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
       );
     } catch (e) {
       if (!mounted) return;
