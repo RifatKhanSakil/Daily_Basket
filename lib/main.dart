@@ -147,6 +147,13 @@ class _RoleRouterScreenState extends State<RoleRouterScreen> {
   Future<String> _fetchRole() async {
     final userId = db.auth.currentUser?.id;
     if (userId == null) return 'customer';
+    // Creates the profile if sign-up couldn't (supabase/fix_signup.sql).
+    // Not fatal: the role lookup below still works without it.
+    try {
+      await db.rpc('ensure_my_profile');
+    } catch (e) {
+      debugPrint('[auth] ensure_my_profile failed: $e');
+    }
     final data = await db
         .from('profiles')
         .select('role')
