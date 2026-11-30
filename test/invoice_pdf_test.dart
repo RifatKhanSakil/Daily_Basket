@@ -47,4 +47,15 @@ void main() {
   test('builds a PDF for an order without items', () async {
     expect(isPdf(await buildInvoicePdf(order(), const [])), isTrue);
   });
+
+  test('builds a PDF for a cancelled, refunded bKash order', () async {
+    final items = [orderItem(name: 'Miniket Rice (5 kg)', unitPrice: 850)];
+    final o = {
+      ...order(items: items, paymentMethod: 'bkash', status: 'cancelled'),
+      'paid_amount': 887.5,
+      'refund_status': 'refunded',
+      'confirmed_at': '2026-11-30T14:09:00Z',
+    };
+    expect(isPdf(await buildInvoicePdf(o, items)), isTrue);
+  });
 }

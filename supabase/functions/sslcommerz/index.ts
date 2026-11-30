@@ -11,6 +11,9 @@
 //                                             (a verified payment also confirms
 //                                             a pending order straight away)
 //   POST /ipn                                  SSLCommerz server notification
+//   POST /refund    { order_id } → refund summary  staff (or the customer) after
+//                                             cancelling a paid order; called
+//                                             again to check progress
 //   GET  /done?status=…                        end page; the app closes on it
 //
 // Privacy: SSLCommerz requires customer fields. We send only the customer's
@@ -215,6 +218,7 @@ async function confirmPayment(tranId: string, valId: string): Promise<boolean> {
       status: 'paid',
       val_id: valId,
       card_type: v.card_type ?? null,
+      bank_tran_id: v.bank_tran_id ?? null, // needed for refunds
       updated_at: new Date().toISOString(),
     })
     .eq('id', payment.id)
@@ -235,12 +239,236 @@ async function refreshPaidAmount(orderId: string) {
     .from('orders')
     .update({ paid_amount: total, paid_at: new Date().toISOString() })
     .eq('id', orderId);
+  // Paid after the order was cancelled (an old payment page): refund it too.
+  const { data: o } = await admin
+    .from('orders')
+    .select('status')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (o?.status === 'cancelled') {
+    await admin
+      .from('order_payments')
+      .update({ refund_status: 'pending' })
+      .eq('order_id', orderId)
+      .eq('status', 'paid')
+      .is('refund_status', null);
+    await admin.from('orders').update({ refund_status: 'pending' }).eq('id', orderId);
+  }
   // A paid order doesn't wait for the 2-minute auto-confirm.
   await admin
     .from('orders')
     .update({ status: 'confirmed' })
     .eq('id', orderId)
     .eq('status', 'pending');
+}
+
+// ── Refunds ───────────────────────────────────────────────────────────────────
+// Test mode (sandbox, SSLCZ_LIVE not "true"): refunds are simulated — marked
+// refunded at once, nothing is sent to SSLCommerz.
+// Live: the SSLCommerz Refund API. It needs the server's public IP
+// registered with SSLCommerz; when it refuses,
+// the payment is marked failed and the store refunds it from the merchant
+// panel, then taps "Mark refunded" in the app (mark_order_refunded).
+
+const REFUND_API = `${GATEWAY}/validator/api/merchantTransIDvalidationAPI.php`;
+
+type PaymentRow = {
+  id: string;
+  tran_id: string;
+  amount: number;
+  val_id: string | null;
+  bank_tran_id: string | null;
+  refund_status: string | null;
+  refund_trans_id: string | null;
+  refund_ref_id: string | null;
+};
+
+async function signedInUser(req: Request) {
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const { data, error } = await admin.auth.getUser(token);
+  return error ? null : data.user;
+}
+
+async function refund(req: Request): Promise<Response> {
+  if (!STORE_ID || !STORE_PASSWD) {
+    return json({ error: 'Online payment is not set up yet.' }, 503);
+  }
+  const user = await signedInUser(req);
+  if (!user) return json({ error: 'Please sign in again.' }, 401);
+
+  const { order_id } = await req.json().catch(() => ({}));
+  if (typeof order_id !== 'string') return json({ error: 'Missing order.' }, 400);
+
+  const { data: order } = await admin
+    .from('orders')
+    .select('id, customer_id, invoice_no, status')
+    .eq('id', order_id)
+    .maybeSingle();
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle();
+  const staff = profile?.role === 'admin' || profile?.role === 'inventory_manager';
+  if (!order || (!staff && order.customer_id !== user.id)) {
+    return json({ error: 'Order not found.' }, 404);
+  }
+  if (order.status !== 'cancelled') {
+    return json({ error: 'Only cancelled orders are refunded.' }, 409);
+  }
+
+  const { data: payments } = await admin
+    .from('order_payments')
+    .select(
+      'id, tran_id, amount, val_id, bank_tran_id, refund_status, refund_trans_id, refund_ref_id',
+    )
+    .eq('order_id', order.id)
+    .eq('status', 'paid');
+  for (const p of (payments ?? []) as PaymentRow[]) {
+    if (p.refund_status === 'refunded') continue;
+    try {
+      await refundPayment(p, order.invoice_no);
+    } catch (e) {
+      console.error('Refund failed', p.tran_id, e);
+      await setRefund(p.id, { refund_status: 'failed', refund_error: String(e).slice(0, 255) });
+    }
+  }
+  return json(await refreshRefundStatus(order.id));
+}
+
+async function setRefund(paymentId: string, fields: Record<string, unknown>) {
+  await admin
+    .from('order_payments')
+    .update({ ...fields, updated_at: new Date().toISOString() })
+    .eq('id', paymentId);
+}
+
+/** Starts the refund of one paid attempt, or checks one already started. */
+async function refundPayment(p: PaymentRow, invoiceNo: number) {
+  // Test mode (sandbox store): simulate the refund. SSLCommerz is not
+  // contacted and no money moves; the order just shows as refunded.
+  if (!LIVE) {
+    await setRefund(p.id, {
+      refund_status: 'refunded',
+      refund_trans_id: p.refund_trans_id ?? `R${p.tran_id}`.slice(0, 30),
+      refund_ref_id: `TEST-${p.tran_id}`.slice(0, 50),
+      refunded_at: new Date().toISOString(),
+      refund_error: null,
+    });
+    return;
+  }
+
+  if (p.refund_ref_id) {
+    const q = new URLSearchParams({
+      refund_ref_id: p.refund_ref_id,
+      store_id: STORE_ID,
+      store_passwd: STORE_PASSWD,
+      format: 'json',
+    });
+    const res = await fetch(`${REFUND_API}?${q}`);
+    const r = await res.json().catch(() => null);
+    if (r?.APIConnect !== 'DONE') {
+      await setRefund(p.id, {
+        refund_error: `Refund check: ${r?.errorReason || r?.APIConnect || `HTTP ${res.status}`}`,
+      });
+      return;
+    }
+    if (r.status === 'refunded') {
+      await setRefund(p.id, {
+        refund_status: 'refunded',
+        refunded_at: new Date().toISOString(),
+        refund_error: null,
+      });
+    } else if (r.status === 'cancelled') {
+      await setRefund(p.id, {
+        refund_status: 'failed',
+        refund_error: r.errorReason || 'SSLCommerz cancelled the refund',
+      });
+    } else {
+      await setRefund(p.id, { refund_status: 'processing', refund_error: null });
+    }
+    return;
+  }
+
+  // The bank transaction id comes from SSLCommerz's validation of the payment.
+  let bankTranId = p.bank_tran_id;
+  if (!bankTranId && p.val_id) {
+    bankTranId = (await validate(p.val_id))?.bank_tran_id ?? null;
+    if (bankTranId) await setRefund(p.id, { bank_tran_id: bankTranId });
+  }
+  if (!bankTranId) {
+    await setRefund(p.id, {
+      refund_status: 'failed',
+      refund_error: 'SSLCommerz did not return the bank transaction id',
+    });
+    return;
+  }
+
+  // Same id on every retry, so SSLCommerz never refunds an attempt twice.
+  const refundTransId = p.refund_trans_id ?? `R${p.tran_id}`.slice(0, 30);
+  const q = new URLSearchParams({
+    bank_tran_id: bankTranId,
+    refund_trans_id: refundTransId,
+    refund_amount: Number(p.amount).toFixed(2),
+    refund_remarks: `Daily Basket order ${invoiceNo} cancelled`,
+    refe_id: p.tran_id,
+    store_id: STORE_ID,
+    store_passwd: STORE_PASSWD,
+    v: '1',
+    format: 'json',
+  });
+  const res = await fetch(`${REFUND_API}?${q}`);
+  const r = await res.json().catch(() => null);
+  if (r?.APIConnect === 'DONE' && (r.status === 'success' || r.status === 'processing')) {
+    await setRefund(p.id, {
+      refund_status: 'processing',
+      refund_trans_id: refundTransId,
+      refund_ref_id: r.refund_ref_id ?? null,
+      refund_error: null,
+    });
+  } else {
+    console.error('SSLCommerz refund refused', p.tran_id, r ?? res.status);
+    await setRefund(p.id, {
+      refund_status: 'failed',
+      refund_trans_id: refundTransId,
+      refund_error: String(
+        r?.errorReason || r?.APIConnect || `SSLCommerz answered HTTP ${res.status}`,
+      ).slice(0, 255),
+    });
+  }
+}
+
+/** Sums the order's refund from its paid attempts and saves it on the order. */
+async function refreshRefundStatus(orderId: string) {
+  const { data: rows } = await admin
+    .from('order_payments')
+    .select('amount, refund_status, refund_error')
+    .eq('order_id', orderId)
+    .eq('status', 'paid');
+  const list = rows ?? [];
+  const refunded = round2(
+    list
+      .filter((r) => r.refund_status === 'refunded')
+      .reduce((a, r) => a + Number(r.amount), 0),
+  );
+  const status =
+    list.length > 0 && list.every((r) => r.refund_status === 'refunded')
+      ? 'refunded'
+      : list.some((r) => r.refund_status === 'failed')
+        ? 'failed'
+        : list.some((r) => r.refund_status === 'processing')
+          ? 'processing'
+          : 'pending';
+  await admin
+    .from('orders')
+    .update({
+      refund_status: status,
+      refunded_amount: refunded,
+      ...(status === 'refunded' ? { refunded_at: new Date().toISOString() } : {}),
+    })
+    .eq('id', orderId);
+  const error = list.find((r) => r.refund_error)?.refund_error ?? null;
+  return { refund_status: status, refunded_amount: refunded, error, test: !LIVE };
 }
 
 async function markUnpaid(tranId: string, status: 'failed' | 'cancelled') {
@@ -279,6 +507,8 @@ Deno.serve(async (req) => {
     switch (route) {
       case 'init':
         return await init(req);
+      case 'refund':
+        return await refund(req);
       case 'success': {
         const f = await formOf(req);
         const paid = await confirmPayment(f.tran_id ?? '', f.val_id ?? '');

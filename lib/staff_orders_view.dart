@@ -64,7 +64,8 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
           .from('orders')
           .select(
             'id, invoice_no, status, customer_name, phone, payment_method, paid_amount, '
-            'total_amount, created_at, order_items(quantity)',
+            'total_amount, created_at, confirmed_at, refund_status, '
+            'order_items(quantity)',
           )
           .order('created_at', ascending: false)
           .limit(500);
@@ -246,7 +247,7 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
                     color: Theme.of(context).colorScheme.outline,
                   ),
                 ),
-              if (next != null || invoiceAvailable(status)) ...[
+              if (next != null || invoiceAvailableFor(o)) ...[
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -260,7 +261,7 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       ),
-                    if (invoiceAvailable(status))
+                    if (invoiceAvailableFor(o))
                       TextButton.icon(
                         onPressed: busy ? null : () => _invoice(o),
                         icon: const Icon(Icons.picture_as_pdf_outlined),

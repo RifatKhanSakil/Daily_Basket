@@ -51,6 +51,54 @@ void main() {
     });
   });
 
+  group('refunds of cancelled orders', () {
+    RowMap cancelled({num paid = 528.88, String? refund}) => {
+      ...onlineOrder(paid: paid, status: 'cancelled'),
+      'refund_status': refund,
+    };
+
+    test('nothing to refund unless it was paid online', () {
+      expect(refundStatusOf(cancelled(paid: 0)), isNull);
+      expect(
+        refundStatusOf(onlineOrder(paid: 528.88)),
+        isNull,
+      ); // not cancelled
+      expect(refundLabel(cancelled(paid: 0)), isNull);
+    });
+    test('a paid cancelled order waits for its refund', () {
+      expect(refundStatusOf(cancelled()), 'pending');
+      expect(refundLabel(cancelled()), 'Refund of ৳528.88 pending');
+      expect(paymentSummary(cancelled()), 'bKash • Refund pending');
+    });
+    test('processing and refunded', () {
+      expect(
+        refundLabel(cancelled(refund: 'processing')),
+        'Refund of ৳528.88 processing',
+      );
+      expect(
+        refundLabel(cancelled(refund: 'refunded')),
+        kPaymentsTestMode ? 'Refunded ৳528.88 (test)' : 'Refunded ৳528.88',
+      );
+      expect(paymentSummary(cancelled(refund: 'refunded')), 'bKash • Refunded');
+    });
+    test('the invoice stays available for cancelled orders that were '
+        'confirmed or paid', () {
+      expect(invoiceAvailableFor(cancelled()), isTrue);
+      expect(
+        invoiceAvailableFor({...cancelled(paid: 0), 'confirmed_at': null}),
+        isFalse,
+      );
+      expect(
+        invoiceAvailableFor({
+          ...cancelled(paid: 0),
+          'confirmed_at': '2026-11-30T14:09:00Z',
+        }),
+        isTrue,
+      );
+      expect(invoiceAvailableFor(onlineOrder(status: 'confirmed')), isTrue);
+    });
+  });
+
   group('paymentSummary', () {
     test('shows paid, due or unpaid', () {
       expect(paymentSummary(onlineOrder()), 'bKash • Unpaid');

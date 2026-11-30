@@ -161,6 +161,35 @@ bool invoiceAvailable(String status) => const {
   'delivered',
 }.contains(status);
 
+/// Like [invoiceAvailable], plus cancelled orders that had been confirmed or
+/// paid: their invoice shows CANCELLED and the refund.
+bool invoiceAvailableFor(RowMap order) {
+  final status = (order['status'] ?? '').toString();
+  if (invoiceAvailable(status)) return true;
+  return status == 'cancelled' &&
+      (order['confirmed_at'] != null || asDouble(order['paid_amount']) > 0);
+}
+
+/// Refund of a cancelled order that was paid online (supabase/refunds.sql):
+/// null when there is nothing to refund.
+String? refundStatusOf(RowMap order) {
+  if (order['status'] != 'cancelled') return null;
+  if (asDouble(order['paid_amount']) <= 0) return null;
+  return (order['refund_status'] ?? 'pending').toString();
+}
+
+/// "Refunded ৳850", "Refund processing", "Refund pending".
+String? refundLabel(RowMap order, {String Function(num) money = taka}) {
+  final paid = asDouble(order['paid_amount']);
+  return switch (refundStatusOf(order)) {
+    null => null,
+    'refunded' =>
+      'Refunded ${money(paid)}${kPaymentsTestMode ? ' (test)' : ''}',
+    'processing' => 'Refund of ${money(paid)} processing',
+    _ => 'Refund of ${money(paid)} pending',
+  };
+}
+
 bool customerCanCancel(String status) => status == 'pending';
 
 /// Customers may add products until the order is packed.
@@ -202,8 +231,10 @@ IconData paymentIcon(String pm) => switch (pm) {
   _ => Icons.payments_outlined,
 };
 
-/// The SSLCommerz store is a sandbox: payments are simulated, no real money.
-/// Set to false when the live store keys are in Supabase (and SSLCZ_LIVE=true).
+/// The SSLCommerz store is a sandbox: payments are simulated, no real money,
+/// and refunds are simulated too (the Edge Function marks them refunded
+/// without contacting SSLCommerz). Set to false when the live store keys are
+/// in Supabase (and SSLCZ_LIVE=true).
 const bool kPaymentsTestMode = true;
 
 /// bKash and Card / Bank are paid online (SSLCommerz) before delivery.
@@ -233,6 +264,10 @@ String paymentSummary(
 }) {
   final label = paymentLabel(order['payment_method']);
   if (!isOnlinePayment(order['payment_method'])) return label;
+  final refund = refundStatusOf(order);
+  if (refund != null) {
+    return '$label$separator${refund == 'refunded' ? 'Refunded' : 'Refund pending'}';
+  }
   final due = amountDue(order);
   if (due == 0) return '$label${separator}Paid';
   if (asDouble(order['paid_amount']) > 0) {

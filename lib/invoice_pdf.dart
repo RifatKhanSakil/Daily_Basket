@@ -25,6 +25,8 @@ import 'invoice_saver.dart';
 const _green = PdfColor.fromInt(0xFF2E7D32);
 const _lightGreen = PdfColor.fromInt(0xFFE8F5E9);
 const _grey = PdfColor.fromInt(0xFF616161);
+const _red = PdfColor.fromInt(0xFFC62828);
+const _orange = PdfColor.fromInt(0xFFE65100);
 
 Uint8List? _logoCache;
 
@@ -192,6 +194,45 @@ Future<Uint8List> buildInvoicePdf(RowMap order, List<RowMap> items) async {
         pw.Divider(color: _green, thickness: 2),
         pw.SizedBox(height: 12),
 
+        // ── Cancelled / refunded stamp ──────────────────────────────────────
+        if (status == 'cancelled') ...[
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.symmetric(vertical: 12),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _red, width: 2),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+            ),
+            child: pw.Column(
+              children: [
+                pw.Text(
+                  'CANCELLED',
+                  style: pw.TextStyle(
+                    color: _red,
+                    fontSize: 30,
+                    fontWeight: pw.FontWeight.bold,
+                    letterSpacing: 4,
+                  ),
+                ),
+                if (refundLabel(order, money: bdt) case final refund?) ...[
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    refund.toUpperCase(),
+                    style: pw.TextStyle(
+                      color: refundStatusOf(order) == 'refunded'
+                          ? _green
+                          : _orange,
+                      fontSize: 20,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 12),
+        ],
+
         // ── Invoice & customer details ──────────────────────────────────────
         pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -353,8 +394,7 @@ Future<void> downloadInvoice(BuildContext context, Object orderId) async {
         .select('*, order_items(*)')
         .eq('id', orderId)
         .single();
-    final status = (order['status'] ?? '').toString();
-    if (!invoiceAvailable(status)) {
+    if (!invoiceAvailableFor(order)) {
       if (context.mounted) {
         toast(
           context,

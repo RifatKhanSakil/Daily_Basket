@@ -20,7 +20,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'common.dart';
 import 'theme/app_theme.dart';
 
-// kPaymentsTestMode (test payments) lives in common.dart.
+// kPaymentsTestMode (test payments and refunds) lives in common.dart.
 
 enum PaymentOutcome { paid, failed, cancelled }
 
@@ -437,4 +437,78 @@ class _WebPaymentScreenState extends State<WebPaymentScreen> {
       ),
     );
   }
+}
+
+/// After cancelling an order paid online: asks the server to refund it
+/// through SSLCommerz, or (called again) checks how the refund is going.
+/// Shows the result as a toast and returns the server's summary
+/// ({refund_status, refunded_amount, error}), or null if the call failed.
+Future<Map<String, dynamic>?> requestRefund(
+  BuildContext context,
+  Object orderId, {
+  bool isStaff = false,
+}) async {
+  try {
+    final res = await db.functions.invoke(
+      'sslcommerz/refund',
+      body: {'order_id': orderId.toString()},
+    );
+    final r = Map<String, dynamic>.from(res.data as Map);
+    _logPayment('refund for order $orderId: $r');
+    if (!context.mounted) return r;
+    final amount = taka(asDouble(r['refunded_amount']));
+    switch (r['refund_status']) {
+      case 'refunded' when r['test'] == true:
+        toast(
+          context,
+          'Test refund of $amount recorded — no real money moved.',
+        );
+      case 'refunded':
+        toast(context, 'Refunded $amount.');
+      case 'processing':
+        toast(
+          context,
+          'Refund started — SSLCommerz is sending the money back. It can '
+          'take a few working days to arrive.',
+        );
+      case 'failed':
+        toast(
+          context,
+          isStaff
+              ? 'SSLCommerz could not refund automatically'
+                    '${r['error'] == null ? '' : ' (${r['error']})'}. Refund '
+                    'it from the SSLCommerz merchant panel, then tap '
+                    '“Mark refunded”.'
+              : 'Your refund is pending — the store will send it back soon.',
+          error: isStaff,
+        );
+      default:
+        toast(context, 'Refund pending.');
+    }
+    return r;
+  } on FunctionException catch (e, st) {
+    final details = e.details;
+    _logPayment(
+      'refund failed for order $orderId: HTTP ${e.status} $details',
+      error: e,
+      stackTrace: st,
+    );
+    if (context.mounted) {
+      toast(
+        context,
+        details is Map && details['error'] != null
+            ? details['error'].toString()
+            : 'Could not start the refund. Try “Check refund” again.',
+        error: true,
+      );
+    }
+  } catch (e, st) {
+    _logPayment(
+      'refund failed for order $orderId: $e',
+      error: e,
+      stackTrace: st,
+    );
+    if (context.mounted) toast(context, errorText(e), error: true);
+  }
+  return null;
 }
