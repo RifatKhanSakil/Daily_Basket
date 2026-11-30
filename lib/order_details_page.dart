@@ -147,6 +147,44 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       () => db.rpc('cancel_order', params: {'p_order_id': widget.orderId}),
       'Order cancelled — items returned to stock',
     );
+    await _refundIfPaid();
+  }
+
+  /// A cancelled order that was paid online gets its money back.
+  Future<void> _refundIfPaid() async {
+    final o = _order;
+    if (!mounted || o == null || refundStatusOf(o) == null) return;
+    setState(() => _busy = true);
+    await requestRefund(context, widget.orderId, isStaff: _isStaff);
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _checkRefund() async {
+    setState(() => _busy = true);
+    await requestRefund(context, widget.orderId, isStaff: true);
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _markRefunded() async {
+    final o = _order;
+    if (o == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Mark as refunded?',
+      message:
+          'Only do this after refunding ${taka(asDouble(o['paid_amount']))} '
+          'to the customer from the SSLCommerz merchant panel (Refunds). The '
+          'customer will see the order as refunded.',
+      action: 'Mark refunded',
+    );
+    if (!ok) return;
+    await _run(
+      () =>
+          db.rpc('mark_order_refunded', params: {'p_order_id': widget.orderId}),
+      'Refund recorded',
+    );
   }
 
   Future<void> _advance(String next) async {
@@ -192,7 +230,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       appBar: AppBar(
         title: Text(o == null ? 'Order' : invoiceNumber(o)),
         actions: [
-          if (o != null && invoiceAvailable(o['status'].toString()))
+          if (o != null && invoiceAvailableFor(o))
             IconButton(
               tooltip: 'Download invoice (PDF)',
               icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -232,8 +270,13 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           ],
         ),
         const SizedBox(height: 12),
-        _Timeline(order: o),
-        const SizedBox(height: 12),
+        if (status == 'cancelled') ...[
+          _CancelledBanner(order: o, isStaff: _isStaff),
+          const SizedBox(height: 12),
+        ] else ...[
+          _Timeline(order: o),
+          const SizedBox(height: 12),
+        ],
         if (!_isStaff && status == 'out_for_delivery') ...[
           DeliveryCodeCard(orderId: widget.orderId),
           const SizedBox(height: 8),
@@ -465,7 +508,24 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         );
       }
     }
-    if (invoiceAvailable(status)) {
+    final refund = refundStatusOf(o);
+    if (_isStaff && refund != null && refund != 'refunded') {
+      buttons.add(
+        FilledButton.tonalIcon(
+          onPressed: _busy ? null : _checkRefund,
+          icon: const Icon(Icons.currency_exchange),
+          label: Text(refund == 'failed' ? 'Retry refund' : 'Check refund'),
+        ),
+      );
+      buttons.add(
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _markRefunded,
+          icon: const Icon(Icons.done_all),
+          label: const Text('Mark refunded'),
+        ),
+      );
+    }
+    if (invoiceAvailableFor(o)) {
       buttons.add(
         FilledButton.icon(
           onPressed: _busy ? null : _invoice,
@@ -478,11 +538,21 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: Row(
+        // At most two buttons per row, so labels never break mid-word.
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < buttons.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(child: buttons[i]),
+            for (var r = 0; r < buttons.length; r += 2) ...[
+              if (r > 0) const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: buttons[r]),
+                  if (r + 1 < buttons.length) ...[
+                    const SizedBox(width: 8),
+                    Expanded(child: buttons[r + 1]),
+                  ],
+                ],
+              ),
             ],
           ],
         ),
@@ -512,7 +582,12 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     final ok = await confirmDialog(
       context,
       title: 'Cancel this order?',
-      message: 'All items will be returned to stock.',
+      message: [
+        'All items will be returned to stock.',
+        if (_order != null && asDouble(_order!['paid_amount']) > 0)
+          'The ${taka(asDouble(_order!['paid_amount']))} paid online will be '
+              'refunded to the customer.',
+      ].join(' '),
       action: 'Cancel order',
       destructive: true,
     );
@@ -524,6 +599,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           .eq('id', widget.orderId),
       'Order cancelled — items returned to stock',
     );
+    await _refundIfPaid();
   }
 }
 
@@ -602,6 +678,102 @@ class _Timeline extends StatelessWidget {
           ).textTheme.labelSmall?.copyWith(color: scheme.outline),
         ),
       ],
+    );
+  }
+}
+
+/// Big CANCELLED notice with the refund, instead of the progress timeline.
+class _CancelledBanner extends StatelessWidget {
+  const _CancelledBanner({required this.order, required this.isStaff});
+
+  final RowMap order;
+  final bool isStaff;
+
+  @override
+  Widget build(BuildContext context) {
+    const red = Color(0xFFC62828);
+    final refund = refundStatusOf(order);
+    final label = refundLabel(order);
+    final refundColor = switch (refund) {
+      'refunded' => const Color(0xFF2E7D32),
+      'failed' when isStaff => red,
+      _ => const Color(0xFFE65100),
+    };
+    final cancelledAt = asDate(order['cancelled_at']);
+    final refundedAt = asDate(order['refunded_at']);
+    final note = switch (refund) {
+      null => null,
+      'refunded' =>
+        isStaff
+            ? 'The payment has been returned to the customer.'
+            : 'The money has been sent back to your '
+                  '${paymentLabel(order['payment_method'])} account.',
+      'processing' =>
+        'SSLCommerz is sending the money back. It can take a few working days.',
+      'failed' when isStaff =>
+        'SSLCommerz could not refund automatically. Refund it from the '
+            'SSLCommerz merchant panel, then tap “Mark refunded”.',
+      _ =>
+        isStaff
+            ? 'Tap “Check refund” to send the money back.'
+            : 'The store is sending your money back.',
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+      decoration: BoxDecoration(
+        color: red.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: red.withValues(alpha: 0.35), width: 1.5),
+      ),
+      child: Column(
+        children: [
+          const Text(
+            'CANCELLED',
+            style: TextStyle(
+              color: red,
+              fontSize: 30,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 3,
+            ),
+          ),
+          if (cancelledAt != null)
+            Text(
+              fmtDateTime(cancelledAt),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (label != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              label.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: refundColor,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1,
+              ),
+            ),
+            if (refund == 'refunded' && refundedAt != null)
+              Text(
+                fmtDateTime(refundedAt),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+          ],
+          if (note != null) ...[
+            const SizedBox(height: 8),
+            Text(note, textAlign: TextAlign.center),
+          ],
+          if (refund != null && kPaymentsTestMode) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Test mode — this refund is simulated, no real money moves.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

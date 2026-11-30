@@ -290,6 +290,7 @@ class _OrderCard extends StatelessWidget {
     if (amountDue(o) > 0 && status != 'cancelled' && status != 'delivered') {
       hint = '${taka(amountDue(o))} to pay — open the order and tap Pay now';
     }
+    if (refundLabel(o) case final refund?) hint = refund;
 
     return Material(
       color: AppColors.surface,
@@ -350,11 +351,11 @@ class _OrderCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (status != 'cancelled') ...[
+                  if (status != 'cancelled' || invoiceAvailableFor(o)) ...[
                     InvoiceButton(
                       orderId: o['id'] as Object,
                       compact: true,
-                      enabled: invoiceAvailable(status),
+                      enabled: invoiceAvailableFor(o),
                       disabledTooltip: confirmAt == null
                           ? 'Available once the order is confirmed'
                           : 'Available from ${fmtTime(confirmAt)}, when the '
