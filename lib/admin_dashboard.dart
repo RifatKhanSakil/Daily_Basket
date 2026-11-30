@@ -586,6 +586,20 @@ class _DeltaText extends StatelessWidget {
   }
 }
 
+/// Weekly chart label for week [i]: day over month, or "This" over "wk".
+@visibleForTesting
+String revenueWeekLabel(List<DateTime> starts, int i) {
+  if (i == starts.length - 1) return 'This\nwk';
+  final d = starts[i];
+  return '${d.day}\n${_monthAbbr[d.month - 1]}';
+}
+
+/// Whether week [i] of [count] is labelled when every [stride]-th one is
+/// shown, counting back from the last (current) week.
+@visibleForTesting
+bool revenueLabelShown(int i, int count, int stride) =>
+    (count - 1 - i) % stride == 0;
+
 class _RevenueChart extends StatelessWidget {
   const _RevenueChart({required this.weeks});
 
@@ -604,7 +618,40 @@ class _RevenueChart extends StatelessWidget {
     final maxY = maxRev <= 0 ? 1000.0 : maxRev * 1.15;
     final interval = maxY / 4;
     final barColor = scheme.primary;
+    const leftAxis = 40.0;
 
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Each two-line label ("12" over "Oct") needs about this much room;
+        // when bars are narrower, label every 2nd / 3rd week, counted back
+        // from "This wk" so the current week always has its label.
+        const labelWidth = 30.0;
+        final slot =
+            (constraints.maxWidth - leftAxis) /
+            (weeks.isEmpty ? 1 : weeks.length);
+        final stride = slot >= labelWidth ? 1 : (labelWidth / slot).ceil();
+        return _chart(
+          scheme: scheme,
+          textStyle: textStyle,
+          maxY: maxY,
+          interval: interval,
+          barColor: barColor,
+          leftAxis: leftAxis,
+          stride: stride,
+        );
+      },
+    );
+  }
+
+  Widget _chart({
+    required ColorScheme scheme,
+    required TextStyle? textStyle,
+    required double maxY,
+    required double interval,
+    required Color barColor,
+    required double leftAxis,
+    required int stride,
+  }) {
     return BarChart(
       BarChartData(
         maxY: maxY,
@@ -625,7 +672,7 @@ class _RevenueChart extends StatelessWidget {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 40,
+              reservedSize: leftAxis,
               interval: interval,
               getTitlesWidget: (v, meta) => v == meta.max
                   ? const SizedBox.shrink()
@@ -635,21 +682,26 @@ class _RevenueChart extends StatelessWidget {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 28,
+              reservedSize: 36,
               getTitlesWidget: (v, meta) {
                 final i = v.toInt();
-                if (i < 0 || i >= weeks.length) return const SizedBox.shrink();
-                // Thin labels when there are many weeks.
-                if (weeks.length > 8 && i % 2 == 1 && i != weeks.length - 1) {
+                if (i < 0 ||
+                    i >= weeks.length ||
+                    !revenueLabelShown(i, weeks.length, stride)) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
-                  padding: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    i == weeks.length - 1
-                        ? 'This wk'
-                        : _shortDate(weeks[i].start),
-                    style: textStyle,
+                    revenueWeekLabel([for (final w in weeks) w.start], i),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    style: textStyle?.copyWith(
+                      height: 1.15,
+                      fontWeight: i == weeks.length - 1
+                          ? FontWeight.w800
+                          : null,
+                    ),
                   ),
                 );
               },
