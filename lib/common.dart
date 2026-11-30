@@ -471,6 +471,11 @@ class StatusChip extends StatelessWidget {
   }
 }
 
+/// The theme makes Filled/Outlined buttons full width (Size.fromHeight).
+/// Buttons that sit in a Row next to others need this, or the row has
+/// "infinite width" and nothing in it is drawn.
+const Size kCompactButtonSize = Size(0, 40);
+
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.icon, required this.message});
 
