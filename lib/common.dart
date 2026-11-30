@@ -366,6 +366,25 @@ PriceLine priceLineFromItem(RowMap item) => PriceLine(
   quantity: asInt(item['quantity']),
 );
 
+/// Customers see a switched-on offer this many days before it starts.
+const int kOfferPreviewDays = 7;
+
+/// Switched on and within its dates.
+bool promoIsLive(RowMap p, DateTime now) {
+  if (p['is_active'] != true) return false;
+  final s = asDate(p['starts_at']);
+  final e = asDate(p['ends_at']);
+  return (s == null || !now.isBefore(s)) && (e == null || !now.isAfter(e));
+}
+
+/// Switched on and starting within [kOfferPreviewDays].
+bool promoIsUpcoming(RowMap p, DateTime now) {
+  if (p['is_active'] != true) return false;
+  final s = asDate(p['starts_at']);
+  if (s == null || !now.isBefore(s)) return false;
+  return s.difference(now) <= const Duration(days: kOfferPreviewDays);
+}
+
 /// Active occasional flat discount (0 when none).
 Future<double> fetchActiveFlatDiscount() async {
   try {

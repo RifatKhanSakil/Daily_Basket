@@ -163,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
         else
           SliverProductGrid(products: _searchResults),
       ] else ...[
-        if (store.promo != null)
+        if (store.shownPromo case final offer?)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -173,12 +173,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 0,
               ),
               child: OccasionBanner(
-                promo: store.promo!,
-                percent: store.flatPct,
+                promo: offer,
+                percent: offerPercent(offer),
                 onTap: () => showOccasionPopup(
                   context,
-                  promo: store.promo!,
-                  percent: store.flatPct,
+                  promo: offer,
+                  percent: offerPercent(offer),
                   onShop: () => widget.onOpenCategory(null),
                 ),
               ),

@@ -15,10 +15,21 @@ import '../theme/app_theme.dart';
 String _offerTitle(RowMap promo) =>
     (promo['title'] ?? 'Special offer').toString().trim();
 
+/// Start date of an offer that has not started yet (shown as "Coming
+/// soon" during its preview week), else null.
+DateTime? _startsLater(RowMap promo) {
+  final s = asDate(promo['starts_at']);
+  return (s != null && DateTime.now().isBefore(s)) ? s.toLocal() : null;
+}
+
 String? _untilText(RowMap promo) {
+  if (_startsLater(promo) case final s?) return 'Starts ${fmtDate(s)}';
   final end = asDate(promo['ends_at']);
   return end == null ? null : 'Offer ends ${fmtDate(end.toLocal())}';
 }
+
+/// Percent of [promo] itself (also right for an upcoming offer).
+double offerPercent(RowMap promo) => asDouble(promo['flat_discount_percent']);
 
 /// Home-page banner for the live occasional discount.
 class OccasionBanner extends StatelessWidget {
@@ -38,10 +49,12 @@ class OccasionBanner extends StatelessWidget {
     final occasion = occasionFor(_offerTitle(promo));
     final style = OccasionStyle.of(occasion);
     final until = _untilText(promo);
+    final soon = _startsLater(promo) != null;
     return Semantics(
       button: onTap != null,
       label:
-          '${_offerTitle(promo)}: ${pct(percent)}% off your whole order. '
+          '${soon ? 'Coming soon: ' : ''}${_offerTitle(promo)}: '
+          '${pct(percent)}% off your whole order. ${until ?? ''}. '
           'Tap for details.',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.banner),
@@ -73,7 +86,7 @@ class OccasionBanner extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          style.greeting,
+                          soon ? 'COMING SOON' : style.greeting,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.body.copyWith(
@@ -204,6 +217,7 @@ class _OccasionPopup extends StatelessWidget {
     final occasion = occasionFor(_offerTitle(promo));
     final style = OccasionStyle.of(occasion);
     final until = _untilText(promo);
+    final soon = _startsLater(promo);
     final dark = style.colors.first;
 
     return SafeArea(
@@ -301,6 +315,28 @@ class _OccasionPopup extends StatelessWidget {
                               color: AppColors.textSecondary,
                             ),
                           ),
+                          if (soon != null) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: style.accent.withValues(alpha: 0.25),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                'COMING SOON',
+                                style: AppText.body.copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                  color: dark,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 4),
                           ShaderMask(
                             blendMode: BlendMode.srcIn,
@@ -328,8 +364,13 @@ class _OccasionPopup extends StatelessWidget {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Applied automatically at checkout — no code '
-                            'needed.${until == null ? '' : '\n$until.'}',
+                            soon != null
+                                ? 'Starts ${fmtDate(soon)}. From then it is '
+                                      'applied automatically at checkout — no '
+                                      'code needed.'
+                                : 'Applied automatically at checkout — no '
+                                      'code needed.'
+                                      '${until == null ? '' : '\n$until.'}',
                             textAlign: TextAlign.center,
                             style: AppText.body.copyWith(
                               fontSize: 12,
