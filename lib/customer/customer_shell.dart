@@ -63,14 +63,16 @@ class _CustomerShellState extends State<CustomerShell> {
   void _maybeShowOffer() {
     _offerRetry?.cancel();
     final uid = db.auth.currentUser?.id;
-    final promo = store.promo;
-    if (!mounted || uid == null || promo == null || store.flatPct <= 0) {
+    // The live offer, or one starting within a week ("Coming soon").
+    final promo = store.shownPromo;
+    if (!mounted || uid == null || promo == null) {
       return;
     }
     // Staff signing in here are moved to their dashboard instead.
     final role = store.profile?['role'];
     if (role != null && role != 'customer') return;
-    final key = '$uid:${promo['id']}';
+    // Shown again when a "Coming soon" offer goes live.
+    final key = '$uid:${promo['id']}:${store.promo != null}';
     if (_offersShown.contains(key)) return;
     // Wait until the sign-in page (or any other page on top) has closed.
     if (ModalRoute.of(context)?.isCurrent != true) {
@@ -81,7 +83,7 @@ class _CustomerShellState extends State<CustomerShell> {
     showOccasionPopup(
       context,
       promo: promo,
-      percent: store.flatPct,
+      percent: offerPercent(promo),
       onShop: () => _openCategory(null),
     );
   }

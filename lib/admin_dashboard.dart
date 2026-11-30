@@ -788,7 +788,9 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     final now = DateTime.now();
     final s = asDate(p['starts_at']);
     final e = asDate(p['ends_at']);
-    if (s != null && now.isBefore(s)) return 'Scheduled';
+    if (s != null && now.isBefore(s)) {
+      return promoIsUpcoming(p, now) ? 'Coming soon' : 'Scheduled';
+    }
     if (e != null && now.isAfter(e)) return 'Expired';
     return 'Live';
   }
@@ -961,6 +963,52 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     );
   }
 
+  Widget _promoCard(BuildContext context, RowMap p) {
+    final theme = Theme.of(context);
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _editPromo(p),
+        onLongPress: () => _deletePromo(p),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          child: Row(
+            children: [
+              _PercentBadge(percent: asDouble(p['flat_discount_percent'])),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (p['title'] ?? '').toString(),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _StatePill(_promoState(p)),
+                        if (_scheduleText(p) case final dates?)
+                          Text(dates, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: p['is_active'] == true,
+                onChanged: (v) => _togglePromo(p, v),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -970,6 +1018,12 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     final prods = _products
         .where((p) => (p['name'] ?? '').toString().toLowerCase().contains(q))
         .toList();
+    // Live and switched-on scheduled offers; turned off and expired ones
+    // are tucked away below them.
+    bool isCurrent(RowMap p) =>
+        const {'Live', 'Coming soon', 'Scheduled'}.contains(_promoState(p));
+    final current = _promos.where(isCurrent).toList();
+    final inactive = _promos.where((p) => !isCurrent(p)).toList();
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -993,7 +1047,7 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                         'it on to apply it to every new order.',
             ),
             const SizedBox(height: 12),
-            if (_promos.isEmpty)
+            if (current.isEmpty)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -1009,7 +1063,9 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'No occasional discounts yet',
+                              _promos.isEmpty
+                                  ? 'No occasional discounts yet'
+                                  : 'No offer is live or scheduled',
                               style: theme.textTheme.titleMedium,
                             ),
                             const SizedBox(height: 2),
@@ -1024,52 +1080,26 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                   ),
                 ),
               ),
-            for (final p in _promos)
-              Card(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _editPromo(p),
-                  onLongPress: () => _deletePromo(p),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-                    child: Row(
-                      children: [
-                        _PercentBadge(
-                          percent: asDouble(p['flat_discount_percent']),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                (p['title'] ?? '').toString(),
-                                style: theme.textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  _StatePill(_promoState(p)),
-                                  if (_scheduleText(p) case final dates?)
-                                    Text(
-                                      dates,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: p['is_active'] == true,
-                          onChanged: (v) => _togglePromo(p, v),
-                        ),
-                      ],
+            for (final p in current) _promoCard(context, p),
+            if (inactive.isNotEmpty)
+              Theme(
+                // No divider lines around the expansion tile.
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                  childrenPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Turned off & expired (${inactive.length})',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.outline,
                     ),
                   ),
+                  subtitle: Text(
+                    'Not shown to customers. Open one to switch it back '
+                    'on, or long-press to delete.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  children: [for (final p in inactive) _promoCard(context, p)],
                 ),
               ),
             const SizedBox(height: 28),
@@ -1200,6 +1230,7 @@ class _StatePill extends StatelessWidget {
     final (bg, fg) = switch (state) {
       'Live' => (const Color(0xFFE3F4EA), const Color(0xFF1B7A43)),
       'Scheduled' => (const Color(0xFFFFF4D6), const Color(0xFF8A6100)),
+      'Coming soon' => (const Color(0xFFE3EEFF), const Color(0xFF1F5BB8)),
       'Expired' => (const Color(0xFFFFE9E7), const Color(0xFFC62828)),
       _ => (const Color(0xFFEFEFEF), const Color(0xFF666666)),
     };
