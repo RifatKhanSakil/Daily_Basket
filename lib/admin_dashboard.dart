@@ -1,7 +1,8 @@
 // lib/admin_dashboard.dart
 //
 // Admin dashboard for Daily Basket.
-//  - Overview:  total orders, total sales revenue, weekly revenue chart and
+//  - Overview:  total orders, total sales revenue, sales returns (cancelled
+//               orders), net sales, weekly revenue chart and
 //               week-over-week increase / decrease.
 //  - Orders:    every order with its revenue; full details + PDF invoice.
 //  - Discounts: per-product percentage discounts and occasional flat
@@ -22,6 +23,54 @@ const _revenueStatuses = {
   'out_for_delivery',
   'delivered',
 };
+
+/// Sales figures for the Overview tiles.
+///
+/// Sales returns are the amounts of cancelled orders. Total sales revenue
+/// counts accepted and cancelled orders, so
+/// net sales = total sales revenue - sales returns.
+class SalesSummary {
+  const SalesSummary({
+    required this.grossSales,
+    required this.salesReturns,
+    required this.acceptedOrders,
+    required this.cancelledOrders,
+  });
+
+  factory SalesSummary.fromOrders(Iterable<RowMap> orders) {
+    var accepted = 0.0;
+    var returns = 0.0;
+    var acceptedCount = 0;
+    var cancelledCount = 0;
+    for (final o in orders) {
+      final amount = asDouble(o['total_amount']);
+      if (_revenueStatuses.contains(o['status'])) {
+        accepted += amount;
+        acceptedCount++;
+      } else if (o['status'] == 'cancelled') {
+        returns += amount;
+        cancelledCount++;
+      }
+    }
+    return SalesSummary(
+      grossSales: accepted + returns,
+      salesReturns: returns,
+      acceptedOrders: acceptedCount,
+      cancelledOrders: cancelledCount,
+    );
+  }
+
+  final double grossSales;
+  final double salesReturns;
+  final int acceptedOrders;
+  final int cancelledOrders;
+
+  double get netSales => grossSales - salesReturns;
+
+  /// Average net sales per accepted order.
+  double get averageOrder =>
+      acceptedOrders == 0 ? 0 : netSales / acceptedOrders;
+}
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -183,16 +232,7 @@ class _OverviewTabState extends State<_OverviewTab> {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
 
-    final revenueOrders = _orders
-        .where((o) => _revenueStatuses.contains(o['status']))
-        .toList();
-    final totalRevenue = revenueOrders.fold<double>(
-      0,
-      (a, o) => a + asDouble(o['total_amount']),
-    );
-    final avg = revenueOrders.isEmpty
-        ? 0.0
-        : totalRevenue / revenueOrders.length;
+    final sales = SalesSummary.fromOrders(_orders);
     int count(String s) => _orders.where((o) => o['status'] == s).length;
     final thisWeek = _weeks.isEmpty ? null : _weeks.last;
 
@@ -203,7 +243,7 @@ class _OverviewTabState extends State<_OverviewTab> {
         children: [
           LayoutBuilder(
             builder: (context, c) {
-              final cols = c.maxWidth > 700 ? 4 : 2;
+              final cols = c.maxWidth > 700 ? 3 : 2;
               final w = (c.maxWidth - (cols - 1) * 8) / cols;
               return Wrap(
                 spacing: 8,
@@ -221,14 +261,34 @@ class _OverviewTabState extends State<_OverviewTab> {
                     width: w,
                     icon: Icons.payments_outlined,
                     label: 'Total sales revenue',
-                    value: bdt(totalRevenue),
-                    detail: '${revenueOrders.length} accepted orders',
+                    value: bdt(sales.grossSales),
+                    detail:
+                        '${sales.acceptedOrders + sales.cancelledOrders} '
+                        'orders incl. cancelled',
+                  ),
+                  _StatTile(
+                    width: w,
+                    icon: Icons.assignment_return_outlined,
+                    label: 'Sales returns',
+                    value: bdt(sales.salesReturns),
+                    valueColor: sales.salesReturns > 0
+                        ? const Color(0xFFC62828)
+                        : null,
+                    detail: '${sales.cancelledOrders} cancelled orders',
+                  ),
+                  _StatTile(
+                    width: w,
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: 'Net sales',
+                    value: bdt(sales.netSales),
+                    valueColor: const Color(0xFF2E7D32),
+                    detail: '${sales.acceptedOrders} accepted orders',
                   ),
                   _StatTile(
                     width: w,
                     icon: Icons.shopping_cart_checkout,
-                    label: 'Avg. revenue per order',
-                    value: bdt(avg),
+                    label: 'Avg. net sales per order',
+                    value: bdt(sales.averageOrder),
                     detail: '${count('delivered')} delivered',
                   ),
                   _StatTile(
@@ -348,12 +408,14 @@ class _StatTile extends StatelessWidget {
     required this.value,
     this.detail,
     this.detailWidget,
+    this.valueColor,
   });
 
   final double width;
   final IconData icon;
   final String label;
   final String value;
+  final Color? valueColor;
   final String? detail;
   final Widget? detailWidget;
 
@@ -390,6 +452,7 @@ class _StatTile extends StatelessWidget {
                   value,
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
+                    color: valueColor,
                   ),
                 ),
               ),
