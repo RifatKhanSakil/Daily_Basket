@@ -79,7 +79,7 @@ void main() {
       expect(staffActionLabel('confirmed'), 'Confirm order');
       expect(staffActionLabel('packed'), 'Mark as packed');
       expect(staffActionLabel('out_for_delivery'), 'Dispatch');
-      expect(staffActionLabel('delivered'), 'Mark delivered');
+      expect(staffActionLabel('delivered'), 'Enter delivery code');
     });
   });
 

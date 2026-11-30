@@ -4,16 +4,25 @@
 //  - Customer: cancel within 2 minutes while pending (it is then confirmed
 //    automatically); add products until packed; invoice once confirmed;
 //    pay online (bKash / card / bank) what is still due.
+//    While the order is out for delivery: the delivery code to tell the
+//    delivery person (lib/delivery_code.dart).
 //  - Inventory manager / admin: advance the lifecycle (confirm → pack →
-//    dispatch → deliver), cancel pending/confirmed orders, download invoice.
+//    dispatch), deliver with the customer's code, cancel pending/confirmed
+//    orders, download invoice.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import 'common.dart';
+import 'delivery_code.dart';
 import 'invoice_pdf.dart';
 import 'payments.dart';
+
+/// Set by the customer app frame: starts "add products to this order" mode.
+/// Used when an order page was opened without its own [onAddItems] (e.g.
+/// straight after checkout or after adding products).
+void Function(RowMap order)? customerAddItemsHandler;
 
 class OrderDetailsPage extends StatefulWidget {
   const OrderDetailsPage({
@@ -141,7 +150,16 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
   }
 
   Future<void> _advance(String next) async {
+    if (next == 'delivered') {
+      // Only the customer's delivery code can mark an order delivered.
+      final o = _order;
+      if (o != null && await showDeliveryCodeDialog(context, o)) await _load();
+      return;
+    }
     final msg = switch (next) {
+      'out_for_delivery' =>
+        'A delivery code is sent to the customer\'s app. The order is marked '
+            'delivered when the delivery person enters it at the door.',
       'confirmed' =>
         'Once confirmed, the customer can no longer cancel. They can still '
             'add products until you mark it as packed.',
@@ -216,6 +234,10 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         const SizedBox(height: 12),
         _Timeline(order: o),
         const SizedBox(height: 12),
+        if (!_isStaff && status == 'out_for_delivery') ...[
+          DeliveryCodeCard(orderId: widget.orderId),
+          const SizedBox(height: 8),
+        ],
         _hintCard(status),
         Card(
           child: Padding(
@@ -337,7 +359,9 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
               'still add products until it is packed. Your invoice is ready.',
         'packed' =>
           'Packed and ready for dispatch. No more products can be added.',
-        'out_for_delivery' => 'Your order is on the way!',
+        'out_for_delivery' =>
+          'Your order is on the way! Check your items, then tell the delivery '
+              'person the code above.',
         'delivered' => 'Delivered. Thank you for shopping with Daily Basket!',
         'cancelled' =>
           'This order was cancelled and its items returned to stock.',
@@ -430,10 +454,11 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           ),
         );
       }
-      if (customerCanAddItems(status) && widget.onAddItems != null) {
+      final onAddItems = widget.onAddItems ?? customerAddItemsHandler;
+      if (customerCanAddItems(status) && onAddItems != null) {
         buttons.add(
           FilledButton.tonalIcon(
-            onPressed: _busy ? null : () => widget.onAddItems!(o),
+            onPressed: _busy ? null : () => onAddItems(o),
             icon: const Icon(Icons.add_shopping_cart),
             label: const Text('Add products'),
           ),

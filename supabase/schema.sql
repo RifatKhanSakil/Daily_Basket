@@ -231,7 +231,7 @@ update public.order_items
 alter table public.profiles add constraint profiles_phone_check
   check (phone is null or phone ~ '^[0-9]{1,11}$') not valid;
 alter table public.profiles add constraint profiles_role_check
-  check (role in ('customer','inventory_manager','admin')) not valid;
+  check (role in ('customer','inventory_manager','admin','delivery')) not valid;
 
 alter table public.products add constraint products_price_check
   check (price >= 0) not valid;
@@ -278,6 +278,12 @@ $$;
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
   select public.current_app_role() = 'admin';
+$$;
+
+-- Delivery people (see section 17): deliver orders, confirm them with the code.
+create or replace function public.is_delivery()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.current_app_role() = 'delivery';
 $$;
 
 -- True while inside one of the trusted RPCs below (transaction-local flag).
@@ -627,10 +633,15 @@ begin
           using errcode = '42501';
       end if;
     elsif v_uid is not null and not public._in_rpc() then
-      -- Inventory manager / admin: forward-only transitions
+      -- Inventory manager / admin: forward-only. "Delivered" needs the
+      -- customer's delivery code (confirm_delivery, section 17).
+      if old.status = 'out_for_delivery' and new.status = 'delivered' then
+        raise exception 'Enter the customer''s delivery code to mark this order delivered'
+          using errcode = '42501';
+      end if;
       if not ((old.status, new.status) in (
                 ('pending','confirmed'), ('confirmed','packed'),
-                ('packed','out_for_delivery'), ('out_for_delivery','delivered'),
+                ('packed','out_for_delivery'),
                 ('pending','cancelled'), ('confirmed','cancelled'))) then
         raise exception 'Cannot move an order from % to %', old.status, new.status;
       end if;
@@ -806,6 +817,7 @@ grant execute on function public.get_active_flat_discount() to anon, authenticat
 grant execute on function public.current_app_role() to anon, authenticated;
 grant execute on function public.is_staff() to anon, authenticated;
 grant execute on function public.is_admin() to anon, authenticated;
+grant execute on function public.is_delivery() to anon, authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 11. Row-Level Security
@@ -858,6 +870,19 @@ create policy order_items_select on public.order_items for select to authenticat
   using (exists (select 1 from public.orders o
                   where o.id = order_items.order_id
                     and (o.customer_id = auth.uid() or public.is_staff())));
+
+-- delivery people: orders out for delivery (and those delivered in the last day)
+create policy orders_select_delivery on public.orders for select to authenticated
+  using (public.is_delivery()
+         and (status = 'out_for_delivery'
+              or (status = 'delivered' and delivered_at > now() - interval '24 hours')));
+create policy order_items_select_delivery on public.order_items for select to authenticated
+  using (public.is_delivery()
+         and exists (select 1 from public.orders o
+                      where o.id = order_items.order_id
+                        and (o.status = 'out_for_delivery'
+                             or (o.status = 'delivered'
+                                 and o.delivered_at > now() - interval '24 hours'))));
 
 -- -----------------------------------------------------------------------------
 -- 12. Storage bucket for product images
@@ -1141,5 +1166,145 @@ create policy order_payments_select on public.order_payments for select to authe
 do $$
 begin
   alter publication supabase_realtime add table public.order_payments;
+exception when others then null;
+end $$;
+
+-- -----------------------------------------------------------------------------
+-- 17. Delivery confirmation code (see delivery_otp.sql for the full story)
+-- -----------------------------------------------------------------------------
+-- 2. Delivery codes ------------------------------------------------------------
+create table if not exists public.order_delivery_codes (
+  order_id        uuid primary key references public.orders(id) on delete cascade,
+  code            text not null check (code ~ '^[0-9]{4}$'),
+  failed_attempts integer not null default 0,
+  locked_until    timestamptz,
+  verified_at     timestamptz,
+  verified_by     uuid references auth.users(id) on delete set null,
+  created_at      timestamptz not null default now()
+);
+
+alter table public.order_delivery_codes enable row level security;
+revoke all on public.order_delivery_codes from anon, authenticated;
+grant select on public.order_delivery_codes to authenticated;
+grant select on public.order_delivery_codes to service_role;
+
+-- Only the customer who placed the order can read its code.
+drop policy if exists order_delivery_codes_select on public.order_delivery_codes;
+create policy order_delivery_codes_select on public.order_delivery_codes
+  for select to authenticated
+  using (exists (select 1 from public.orders o
+                  where o.id = order_delivery_codes.order_id
+                    and o.customer_id = auth.uid()));
+
+create or replace function public._new_delivery_code()
+returns text language sql volatile as $$
+  -- gen_random_uuid() uses the strong random source.
+  select lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint
+                % 10000))::text, 4, '0');
+$$;
+
+create or replace function public.trg_create_delivery_code_fn()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'out_for_delivery' and old.status is distinct from 'out_for_delivery' then
+    insert into public.order_delivery_codes (order_id, code)
+    values (new.id, public._new_delivery_code())
+    on conflict (order_id) do update
+      set code = excluded.code, failed_attempts = 0, locked_until = null,
+          verified_at = null, verified_by = null, created_at = now();
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_create_delivery_code on public.orders;
+create trigger trg_create_delivery_code
+  after update of status on public.orders
+  for each row execute function public.trg_create_delivery_code_fn();
+
+-- Orders already on the way when this file is run get a code too.
+insert into public.order_delivery_codes (order_id, code)
+select id, public._new_delivery_code()
+  from public.orders
+ where status = 'out_for_delivery'
+on conflict (order_id) do nothing;
+
+-- 3. Confirming a delivery -------------------------------------------------------
+-- Returns { ok: true, order } or { ok: false, error, attempts_left }.
+-- A wrong code is returned, not raised, so the attempt counter is saved.
+create or replace function public.confirm_delivery(p_order_id uuid, p_code text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_order public.orders%rowtype;
+  v_code  public.order_delivery_codes%rowtype;
+  v_tries integer;
+begin
+  if not (public.is_staff() or public.is_delivery()) then
+    raise exception 'Only the store or delivery staff can confirm a delivery'
+      using errcode = '42501';
+  end if;
+
+  select * into v_order from public.orders where id = p_order_id for update;
+  if not found then
+    raise exception 'Order not found';
+  end if;
+  if v_order.status = 'delivered' then
+    raise exception 'This order is already delivered';
+  end if;
+  if v_order.status <> 'out_for_delivery' then
+    raise exception 'This order is not out for delivery';
+  end if;
+
+  select * into v_code from public.order_delivery_codes
+   where order_id = p_order_id for update;
+  if not found then
+    insert into public.order_delivery_codes (order_id, code)
+    values (p_order_id, public._new_delivery_code());
+    return jsonb_build_object('ok', false, 'attempts_left', 5, 'error',
+      'This order had no delivery code yet. The customer can see a new one in the app now.');
+  end if;
+
+  if v_code.locked_until is not null then
+    if v_code.locked_until > now() then
+      return jsonb_build_object('ok', false, 'attempts_left', 0, 'error',
+        format('Too many wrong codes. Try again after %s.',
+               to_char(v_code.locked_until at time zone 'Asia/Dhaka', 'HH12:MI AM')));
+    end if;
+    update public.order_delivery_codes
+       set failed_attempts = 0, locked_until = null
+     where order_id = p_order_id;
+    v_code.failed_attempts := 0;
+  end if;
+
+  if coalesce(btrim(p_code), '') <> v_code.code then
+    v_tries := v_code.failed_attempts + 1;
+    update public.order_delivery_codes
+       set failed_attempts = v_tries,
+           locked_until = case when v_tries >= 5 then now() + interval '15 minutes' end
+     where order_id = p_order_id;
+    return jsonb_build_object('ok', false, 'attempts_left', greatest(5 - v_tries, 0),
+      'error', case when v_tries >= 5
+                    then 'Wrong code 5 times. Locked for 15 minutes.'
+                    else 'Wrong code. Ask the customer to check the code in their app.'
+               end);
+  end if;
+
+  perform set_config('daily_basket.rpc', 'on', true);
+  update public.orders set status = 'delivered' where id = p_order_id;
+  update public.order_delivery_codes
+     set verified_at = now(), verified_by = auth.uid()
+   where order_id = p_order_id;
+
+  select * into v_order from public.orders where id = p_order_id;
+  return jsonb_build_object('ok', true, 'order', to_jsonb(v_order));
+end $$;
+
+revoke all on function public.confirm_delivery(uuid, text) from public, anon;
+grant execute on function public.confirm_delivery(uuid, text) to authenticated;
+revoke all on function public._new_delivery_code() from public, anon, authenticated;
+
+-- Live updates: customers see their code appear the moment the order is dispatched.
+do $$
+begin
+  alter publication supabase_realtime add table public.order_delivery_codes;
 exception when others then null;
 end $$;

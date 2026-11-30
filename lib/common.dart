@@ -180,7 +180,7 @@ String staffActionLabel(String next) => switch (next) {
   'confirmed' => 'Confirm order',
   'packed' => 'Mark as packed',
   'out_for_delivery' => 'Dispatch',
-  'delivered' => 'Mark delivered',
+  'delivered' => 'Enter delivery code',
   _ => statusLabel(next),
 };
 
@@ -214,6 +214,15 @@ double amountDue(RowMap order) {
   if (!isOnlinePayment(order['payment_method'])) return 0;
   final due = asDouble(order['total_amount']) - asDouble(order['paid_amount']);
   return due < 0.005 ? 0 : (due * 100).round() / 100;
+}
+
+/// Cash the delivery person collects at the door: the whole total for cash
+/// orders, and whatever is still unpaid for online ones (e.g. products the
+/// customer added after paying).
+double amountToCollect(RowMap order) {
+  if (isOnlinePayment(order['payment_method'])) return amountDue(order);
+  final total = asDouble(order['total_amount']);
+  return total < 0.005 ? 0 : (total * 100).round() / 100;
 }
 
 /// "bKash • Paid", "Card / Bank • ৳120 due", "Cash on Delivery".

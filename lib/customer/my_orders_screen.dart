@@ -284,6 +284,8 @@ class _OrderCard extends StatelessWidget {
       hint = 'Being confirmed — you can still add products';
     } else if (customerCanAddItems(status)) {
       hint = 'Confirmed — you can add products until it is packed';
+    } else if (status == 'out_for_delivery') {
+      hint = 'On the way — open the order to see your delivery code';
     }
     if (amountDue(o) > 0 && status != 'cancelled' && status != 'delivered') {
       hint = '${taka(amountDue(o))} to pay — open the order and tap Pay now';
