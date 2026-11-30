@@ -146,7 +146,13 @@ class OccasionBanner extends StatelessWidget {
                                 style: AppText.body.copyWith(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: const Color(0xFF1B1B1B),
+                                  color:
+                                      ThemeData.estimateBrightnessForColor(
+                                            style.accent,
+                                          ) ==
+                                          Brightness.dark
+                                      ? Colors.white
+                                      : const Color(0xFF1B1B1B),
                                 ),
                               ),
                             ),
@@ -332,7 +338,7 @@ class _OccasionPopup extends StatelessWidget {
                                   fontSize: 11,
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: 1.2,
-                                  color: dark,
+                                  color: style.deep,
                                 ),
                               ),
                             ),
@@ -341,7 +347,9 @@ class _OccasionPopup extends StatelessWidget {
                           ShaderMask(
                             blendMode: BlendMode.srcIn,
                             shaderCallback: (r) => LinearGradient(
-                              colors: style.colors,
+                              colors: style.strong == null
+                                  ? style.colors
+                                  : [style.deep, style.accent],
                             ).createShader(r),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
@@ -381,7 +389,7 @@ class _OccasionPopup extends StatelessWidget {
                           const SizedBox(height: 18),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: dark,
+                              backgroundColor: style.deep,
                               foregroundColor: Colors.white,
                               minimumSize: const Size.fromHeight(50),
                               shape: RoundedRectangleBorder(

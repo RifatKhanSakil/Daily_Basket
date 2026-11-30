@@ -9,11 +9,19 @@ void main() {
       expect(occasionFor('Eid Special'), Occasion.eid);
       expect(occasionFor('EID-UL-FITR offer'), Occasion.eid);
       expect(occasionFor('ঈদ অফার'), Occasion.eid);
+      expect(occasionFor('Eid-Ul-Adha'), Occasion.eidUlAdha);
+      expect(occasionFor('Eid ul Azha offer'), Occasion.eidUlAdha);
+      expect(occasionFor('Qurbani Special'), Occasion.eidUlAdha);
+      expect(occasionFor('কোরবানি অফার'), Occasion.eidUlAdha);
       expect(occasionFor('Ramadan Offer'), Occasion.ramadan);
       expect(occasionFor('Iftar deals'), Occasion.ramadan);
       expect(occasionFor('Pohela Baishakh'), Occasion.pohelaBaishakh);
       expect(occasionFor('Shubho Noboborsho'), Occasion.pohelaBaishakh);
       expect(occasionFor('Christmas Sale'), Occasion.christmas);
+      expect(occasionFor('Bijoy Dibosh'), Occasion.bijoyDibosh);
+      expect(occasionFor('Victory Day Offer'), Occasion.bijoyDibosh);
+      expect(occasionFor('বিজয় দিবস'), Occasion.bijoyDibosh);
+      expect(occasionFor('বিজয় দিবস'), Occasion.bijoyDibosh);
       expect(occasionFor('Xmas'), Occasion.christmas);
       expect(occasionFor('Black Friday'), Occasion.blackFriday);
       expect(occasionFor('Weekend special'), Occasion.other);
@@ -68,6 +76,55 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Eid Mubarak!'), findsNothing);
+  });
+
+  testWidgets('Bijoy Dibosh pop-up greets in Bengali', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showOccasionPopup(
+              context,
+              promo: const {'id': 2, 'title': 'Bijoy Dibosh'},
+              percent: 16,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('মহান বিজয় দিবস'), findsOneWidget);
+    expect(find.text('১৬ই ডিসেম্বর'), findsOneWidget);
+    expect(find.text('16% OFF'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('Eid-Ul-Adha pop-up has only the English greeting', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showOccasionPopup(
+              context,
+              promo: const {'id': 3, 'title': 'Qurbani Offer'},
+              percent: 12,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Eid-Ul-Adha'), findsOneWidget);
+    expect(find.textContaining(RegExp('[ঀ-৿]')), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 600));
   });
 
   testWidgets('home banner shows the offer', (tester) async {
