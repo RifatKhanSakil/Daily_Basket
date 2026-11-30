@@ -120,4 +120,28 @@ void main() {
       expect(stored.deliveryFee, live.deliveryFee);
     });
   });
+
+  group('occasional discount replaces product discounts', () {
+    test('product discount applies only when no occasion is live', () {
+      expect(effectiveProductDiscount(5, 0), 5);
+      expect(effectiveProductDiscount('12.5', 0), 12.5);
+      expect(effectiveProductDiscount(5, 10), 0);
+      expect(effectiveProductDiscount(null, 10), 0);
+    });
+
+    test('occasion % is taken off the regular price, not a discounted one', () {
+      // Soybean oil 850 BDT with a 5% product discount, Eid 10% off.
+      const occasion = 10.0;
+      final line = PriceLine(
+        unitPrice: 850,
+        discountPercent: effectiveProductDiscount(5, occasion),
+        quantity: 2,
+      );
+      final b = PriceBreakdown.compute([line], occasion);
+      expect(b.productDiscount, 0);
+      expect(b.subtotal, 1700);
+      expect(b.flatAmount, 170); // 10% of 1,700 — not of 1,615
+      expect(b.total, 1530 + 80);
+    });
+  });
 }

@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 
 import '../common.dart';
 import '../customer_storefront.dart'
-    show cart, ensureSignedIn, productAvailable;
+    show cart, ensureSignedIn, lineFor, productAvailable;
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 import 'account_screen.dart' show showAddressEditor;
@@ -122,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     final offers = sellable
-        .where((p) => asDouble(p['discount_percent']) > 0)
+        .where((p) => lineFor(p, 1).discountPercent > 0)
         .toList();
 
     const gap = SliverToBoxAdapter(child: SizedBox(height: AppSpacing.section));

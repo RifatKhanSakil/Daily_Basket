@@ -869,6 +869,8 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     final theme = Theme.of(context);
     final price = asDouble(p['price']);
     final d = asDouble(p['discount_percent']);
+    // Product discounts are paused while an occasional discount is live.
+    final paused = _activeFlat > 0 && d > 0;
     final per = p['unit_type'] == 'weight' ? ' / kg' : '';
     final priceStyle = theme.textTheme.bodyMedium?.copyWith(
       fontWeight: FontWeight.w700,
@@ -898,7 +900,7 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                     Text.rich(
                       TextSpan(
                         children: [
-                          if (d > 0) ...[
+                          if (d > 0 && !paused) ...[
                             TextSpan(
                               text: bdt(price),
                               style: theme.textTheme.bodySmall?.copyWith(
@@ -931,14 +933,18 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFE9E7),
+                    color: paused
+                        ? const Color(0xFFEFEFEF)
+                        : const Color(0xFFFFE9E7),
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '-${pct(d)}%',
+                    paused ? '-${pct(d)}% · paused' : '-${pct(d)}%',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: const Color(0xFFC62828),
+                      color: paused
+                          ? const Color(0xFF666666)
+                          : const Color(0xFFC62828),
                     ),
                   ),
                 )
@@ -1067,10 +1073,14 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                 ),
               ),
             const SizedBox(height: 28),
-            const _SectionHeading(
+            _SectionHeading(
               icon: Icons.sell_outlined,
               title: 'Product discounts',
-              subtitle: 'Tap a product to set or remove its discount.',
+              subtitle: _activeFlat > 0
+                  ? 'Paused while the occasional discount is live: customers '
+                        'pay the regular price minus ${pct(_activeFlat)}% on '
+                        'the whole order. They return when it ends.'
+                  : 'Tap a product to set or remove its discount.',
             ),
             const SizedBox(height: 12),
             TextField(
