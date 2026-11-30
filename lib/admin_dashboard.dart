@@ -1343,7 +1343,7 @@ class _OccasionPreview extends StatelessWidget {
           width: 280,
           child: Text(
             occasion == Occasion.other
-                ? 'Customer pop-up: general offer artwork. Put Eid, Ramadan, '
+                ? 'Customer pop-up: general offer artwork. Put Eid, Eid-Ul-Adha, Ramadan, Bijoy Dibosh, '
                       'Pohela Baishakh, Christmas or Black Friday in the name '
                       'for festive artwork.'
                 : 'Customer pop-up: ${style.label} artwork',
@@ -1540,9 +1540,11 @@ class _PromoDialogState extends State<_PromoDialog> {
                 children: [
                   for (final name in const [
                     'Eid Special',
+                    'Eid-Ul-Adha',
                     'Ramadan Offer',
                     'Pohela Baishakh',
                     'Christmas Sale',
+                    'Bijoy Dibosh',
                     'Black Friday',
                   ])
                     ActionChip(
