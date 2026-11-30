@@ -262,6 +262,9 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
                       ),
                     if (next != null)
                       FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: kCompactButtonSize,
+                        ),
                         onPressed: busy ? null : () => _advance(o, next),
                         icon: Icon(statusIcon(next), size: 18),
                         label: Text(staffActionLabel(next)),
