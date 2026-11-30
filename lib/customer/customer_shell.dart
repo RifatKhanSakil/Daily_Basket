@@ -3,6 +3,8 @@
 // Customer app frame: IndexedStack of tabs + AppBottomNav
 // (Home, Categories, Cart, Account). Guests tapping Account go to Sign In.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../common.dart';
@@ -15,6 +17,7 @@ import 'cart_screen.dart';
 import 'category_listing_screen.dart';
 import 'home_screen.dart';
 import 'my_orders_screen.dart';
+import 'occasion_offer.dart';
 import 'store_controller.dart';
 
 class CustomerShell extends StatefulWidget {
@@ -30,20 +33,57 @@ class _CustomerShellState extends State<CustomerShell> {
   /// Category picked on Home, shown by the Categories tab.
   final _categorySelection = ValueNotifier<String?>(null);
 
+  /// "user:promotion" whose pop-up was already shown in this app session.
+  final Set<String> _offersShown = {};
+  Timer? _offerRetry;
+
   @override
   void initState() {
     super.initState();
     store.start();
+    store.addListener(_maybeShowOffer);
     customerAddItemsHandler = _startAddingTo;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOffer());
   }
 
   @override
   void dispose() {
+    store.removeListener(_maybeShowOffer);
+    _offerRetry?.cancel();
     if (customerAddItemsHandler == _startAddingTo) {
       customerAddItemsHandler = null;
     }
     _categorySelection.dispose();
     super.dispose();
+  }
+
+  /// Signed-in customers get the festive pop-up for a live occasional
+  /// discount once per offer: right after signing in, or when they open the
+  /// app already signed in. Guests see the offer on Home instead.
+  void _maybeShowOffer() {
+    _offerRetry?.cancel();
+    final uid = db.auth.currentUser?.id;
+    final promo = store.promo;
+    if (!mounted || uid == null || promo == null || store.flatPct <= 0) {
+      return;
+    }
+    // Staff signing in here are moved to their dashboard instead.
+    final role = store.profile?['role'];
+    if (role != null && role != 'customer') return;
+    final key = '$uid:${promo['id']}';
+    if (_offersShown.contains(key)) return;
+    // Wait until the sign-in page (or any other page on top) has closed.
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      _offerRetry = Timer(const Duration(seconds: 1), _maybeShowOffer);
+      return;
+    }
+    _offersShown.add(key);
+    showOccasionPopup(
+      context,
+      promo: promo,
+      percent: store.flatPct,
+      onShop: () => _openCategory(null),
+    );
   }
 
   void _openCategory(String? categoryId) {
