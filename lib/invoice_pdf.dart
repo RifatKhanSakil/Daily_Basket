@@ -193,7 +193,10 @@ Future<Uint8List> buildInvoicePdf(RowMap order, List<RowMap> items) async {
                     created == null ? '-' : fmtDateTime(created),
                   ),
                   kv('Status', statusLabel(status)),
-                  kv('Payment', paymentLabel(order['payment_method'])),
+                  kv(
+                    'Payment',
+                    paymentSummary(order, money: bdt, separator: ' - '),
+                  ),
                 ],
               ),
             ),

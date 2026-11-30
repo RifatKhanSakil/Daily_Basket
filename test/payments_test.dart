@@ -1,0 +1,119 @@
+// Online payments (bKash / Card & Bank through SSLCommerz): what is due, how
+// it's shown, and how unpaid online orders wait instead of auto-confirming.
+
+import 'package:daily_basket/common.dart';
+import 'package:daily_basket/payments.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+RowMap onlineOrder({
+  String method = 'bkash',
+  num total = 528.88,
+  num paid = 0,
+  String status = 'pending',
+  String? paidAt,
+}) => {
+  'payment_method': method,
+  'total_amount': total,
+  'paid_amount': paid,
+  'status': status,
+  'created_at': '2026-11-27T14:00:00',
+  'paid_at': paidAt,
+};
+
+void main() {
+  group('amountDue', () {
+    test('online orders owe what is not paid yet', () {
+      expect(amountDue(onlineOrder()), 528.88);
+      expect(amountDue(onlineOrder(paid: 500)), 28.88);
+      expect(amountDue(onlineOrder(paid: 528.88)), 0);
+      expect(amountDue(onlineOrder(paid: 600)), 0); // never negative
+    });
+    test('cash on delivery never owes anything online', () {
+      expect(amountDue(onlineOrder(method: 'cod')), 0);
+    });
+    test('missing paid_amount counts as unpaid', () {
+      expect(amountDue({'payment_method': 'bank', 'total_amount': 100}), 100);
+    });
+  });
+
+  group('paymentSummary', () {
+    test('shows paid, due or unpaid', () {
+      expect(paymentSummary(onlineOrder()), 'bKash • Unpaid');
+      expect(paymentSummary(onlineOrder(paid: 528.88)), 'bKash • Paid');
+      expect(
+        paymentSummary(onlineOrder(method: 'bank', paid: 500)),
+        'Card / Bank • ৳28.88 due',
+      );
+      expect(paymentSummary(onlineOrder(method: 'cod')), 'Cash on Delivery');
+    });
+    test('the invoice uses BDT text', () {
+      expect(
+        paymentSummary(onlineOrder(paid: 500), money: bdt, separator: ' - '),
+        'bKash - 28.88 BDT due',
+      );
+    });
+  });
+
+  group('2-minute rule applies to every order', () {
+    test('unpaid online orders confirm 2 minutes after placing', () {
+      expect(autoConfirmAt(onlineOrder()), DateTime(2026, 11, 27, 14, 2));
+    });
+    test('paid or cash orders too', () {
+      expect(
+        autoConfirmAt(onlineOrder(paid: 528.88, paidAt: '2026-11-27T14:10:00')),
+        DateTime(2026, 11, 27, 14, 2),
+      );
+      expect(
+        autoConfirmAt(onlineOrder(method: 'cod')),
+        DateTime(2026, 11, 27, 14, 2),
+      );
+    });
+    test('cancel only within the 2 minutes, paid or not', () {
+      expect(
+        customerCanCancelOrder(
+          onlineOrder(),
+          now: DateTime(2026, 11, 27, 14, 1),
+        ),
+        isTrue,
+      );
+      expect(
+        customerCanCancelOrder(
+          onlineOrder(),
+          now: DateTime(2026, 11, 27, 14, 2),
+        ),
+        isFalse,
+      );
+    });
+    test('a confirmed order can still owe money', () {
+      expect(amountDue(onlineOrder(status: 'confirmed')), 528.88);
+    });
+  });
+
+  group('payment page', () {
+    test('recognises the end page', () {
+      expect(
+        isPaymentDoneUrl(
+          'https://x.supabase.co/functions/v1/sslcommerz/done?status=paid',
+        ),
+        isTrue,
+      );
+      expect(
+        isPaymentDoneUrl('https://sandbox.sslcommerz.com/EasyCheckOut/x'),
+        isFalse,
+      );
+    });
+    test('maps the end status', () {
+      expect(outcomeFromStatus('paid'), PaymentOutcome.paid);
+      expect(outcomeFromStatus('cancelled'), PaymentOutcome.cancelled);
+      expect(outcomeFromStatus('failed'), PaymentOutcome.failed);
+      expect(outcomeFromStatus(null), PaymentOutcome.failed);
+    });
+  });
+
+  test('labels', () {
+    expect(isOnlinePayment('bkash'), isTrue);
+    expect(isOnlinePayment('bank'), isTrue);
+    expect(isOnlinePayment('cod'), isFalse);
+    expect(paymentLabel('bank'), 'Card / Bank');
+  });
+}

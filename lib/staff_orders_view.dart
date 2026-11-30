@@ -62,7 +62,7 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
       final rows = await db
           .from('orders')
           .select(
-            'id, invoice_no, status, customer_name, phone, payment_method, '
+            'id, invoice_no, status, customer_name, phone, payment_method, paid_amount, '
             'total_amount, created_at, order_items(quantity)',
           )
           .order('created_at', ascending: false)
@@ -102,10 +102,7 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
       await db.from('orders').update({'status': next}).eq('id', id);
       await _load();
       if (mounted) {
-        toast(
-          context,
-          '${invoiceNumber(o)} → ${statusLabel(next)}',
-        );
+        toast(context, '${invoiceNumber(o)} → ${statusLabel(next)}');
       }
     } catch (e) {
       if (mounted) toast(context, errorText(e), error: true);
@@ -124,8 +121,10 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
   Future<void> _open(RowMap o) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            OrderDetailsPage(orderId: o['id'] as Object, viewerRole: widget.role),
+        builder: (_) => OrderDetailsPage(
+          orderId: o['id'] as Object,
+          viewerRole: widget.role,
+        ),
       ),
     );
     _load();
@@ -231,7 +230,7 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
               const SizedBox(height: 4),
               Text(
                 '${o['customer_name'] ?? 'Customer'} • ${o['phone'] ?? ''} • '
-                '$qty item${qty == 1 ? '' : 's'} • ${paymentLabel(o['payment_method'])}',
+                '$qty item${qty == 1 ? '' : 's'} • ${paymentSummary(o)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (created != null)

@@ -480,12 +480,12 @@ class _PaymentSheet extends StatelessWidget {
       (
         paymentIcon('bkash'),
         paymentLabel('bkash'),
-        'Pay to our bKash merchant number once the store confirms your order.',
+        'Pay with bKash on the secure SSLCommerz page when you order.',
       ),
       (
         paymentIcon('bank'),
         paymentLabel('bank'),
-        'Transfer to our bank account before your order is dispatched.',
+        'Pay by Visa, Mastercard, Amex or internet banking when you order.',
       ),
       (
         paymentIcon('cod'),

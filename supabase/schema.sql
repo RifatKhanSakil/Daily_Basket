@@ -174,6 +174,8 @@ alter table public.orders add column if not exists out_for_delivery_at    timest
 alter table public.orders add column if not exists delivered_at           timestamptz;
 alter table public.orders add column if not exists cancelled_at           timestamptz;
 alter table public.orders add column if not exists cancelled_by           uuid;
+alter table public.orders add column if not exists paid_amount            numeric(12,2) not null default 0;
+alter table public.orders add column if not exists paid_at                timestamptz;
 alter table public.orders alter column status set default 'pending';
 alter table public.orders alter column payment_method set default 'cod';
 create unique index if not exists orders_invoice_no_key on public.orders(invoice_no);
@@ -1100,4 +1102,44 @@ begin
   perform pg_temp.db_product('Toilet Cleaner (750 ml)', c_toilet, 160, 0, 50, 'piece', null, 'Kills 99.9% germs');
   perform pg_temp.db_product('Non-stick Fry Pan (24 cm)', c_kitchen_acc, 1450, 10, 15, 'piece', null, 'Induction friendly');
   perform pg_temp.db_product('LED Bulb (12 W)', c_electrical, 220, 0, 60, 'piece', null, 'Cool daylight');
+end $$;
+
+-- -----------------------------------------------------------------------------
+-- 16. Online payments (see online_payments.sql and supabase/functions/sslcommerz)
+-- -----------------------------------------------------------------------------
+create table if not exists public.order_payments (
+  id          uuid primary key default gen_random_uuid(),
+  order_id    uuid not null references public.orders(id) on delete cascade,
+  tran_id     text not null unique,
+  amount      numeric(12,2) not null check (amount > 0),
+  method      text,                       -- what the customer chose: bkash / bank
+  status      text not null default 'initiated'
+              check (status in ('initiated','paid','failed','cancelled')),
+  val_id      text,                       -- SSLCommerz validation id
+  card_type   text,                       -- e.g. "BKASH-BKash", "VISA-Dutch Bangla"
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists order_payments_order_idx on public.order_payments(order_id, created_at desc);
+
+alter table public.order_payments enable row level security;
+revoke all on public.order_payments from anon, authenticated;
+grant select on public.order_payments to authenticated;
+
+-- The payment server (Edge Function, service_role) reads orders and records
+-- payments. RLS doesn't apply to service_role, but table privileges do.
+grant usage on schema public to service_role;
+grant select, update on public.orders to service_role;
+grant select, insert, update on public.order_payments to service_role;
+drop policy if exists order_payments_select on public.order_payments;
+create policy order_payments_select on public.order_payments for select to authenticated
+  using (exists (select 1 from public.orders o
+                  where o.id = order_payments.order_id
+                    and (o.customer_id = auth.uid() or public.is_staff())));
+
+-- Live payment updates in the app.
+do $$
+begin
+  alter publication supabase_realtime add table public.order_payments;
+exception when others then null;
 end $$;

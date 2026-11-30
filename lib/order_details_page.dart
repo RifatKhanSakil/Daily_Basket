@@ -2,7 +2,8 @@
 //
 // Order details shared by all roles.
 //  - Customer: cancel within 2 minutes while pending (it is then confirmed
-//    automatically); add products until packed; invoice once confirmed.
+//    automatically); add products until packed; invoice once confirmed;
+//    pay online (bKash / card / bank) what is still due.
 //  - Inventory manager / admin: advance the lifecycle (confirm → pack →
 //    dispatch → deliver), cancel pending/confirmed orders, download invoice.
 
@@ -12,6 +13,7 @@ import 'package:flutter/material.dart';
 
 import 'common.dart';
 import 'invoice_pdf.dart';
+import 'payments.dart';
 
 class OrderDetailsPage extends StatefulWidget {
   const OrderDetailsPage({
@@ -143,8 +145,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
       'confirmed' =>
         'Once confirmed, the customer can no longer cancel. They can still '
             'add products until you mark it as packed.',
-      'packed' =>
-        'Once packed, the customer can no longer add any products.',
+      'packed' => 'Once packed, the customer can no longer add any products.',
       _ => 'Move this order to "${statusLabel(next)}"?',
     };
     final ok = await confirmDialog(
@@ -155,10 +156,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
     );
     if (!ok) return;
     await _run(
-      () => db
-          .from('orders')
-          .update({'status': next})
-          .eq('id', widget.orderId),
+      () => db.from('orders').update({'status': next}).eq('id', widget.orderId),
       'Order ${statusLabel(next).toLowerCase()}',
     );
   }
@@ -232,7 +230,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                 _info(Icons.place_outlined, o['delivery_address'] ?? '-'),
                 _info(
                   paymentIcon(o['payment_method']?.toString() ?? 'cod'),
-                  paymentLabel(o['payment_method']),
+                  paymentSummary(o),
                 ),
               ],
             ),
@@ -315,7 +313,15 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
 
   Widget _hintCard(String status) {
     String? text;
-    if (!_isStaff) {
+    final o = _order;
+    final paidOnline = o == null ? 0.0 : asDouble(o['paid_amount']);
+    if (status == 'cancelled' && paidOnline > 0) {
+      text = _isStaff
+          ? 'Cancelled after the customer paid ${taka(paidOnline)} online — '
+                'refund it to the customer.'
+          : 'This order was cancelled. The ${taka(paidOnline)} you paid '
+                'online will be refunded.';
+    } else if (!_isStaff) {
       text = switch (status) {
         'pending' => switch (_order == null ? null : autoConfirmAt(_order!)) {
           final at? when customerCanCancelOrder(_order!) =>
@@ -329,10 +335,12 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         'confirmed' =>
           'Confirmed by the store — it can no longer be cancelled. You can '
               'still add products until it is packed. Your invoice is ready.',
-        'packed' => 'Packed and ready for dispatch. No more products can be added.',
+        'packed' =>
+          'Packed and ready for dispatch. No more products can be added.',
         'out_for_delivery' => 'Your order is on the way!',
         'delivered' => 'Delivered. Thank you for shopping with Daily Basket!',
-        'cancelled' => 'This order was cancelled and its items returned to stock.',
+        'cancelled' =>
+          'This order was cancelled and its items returned to stock.',
         _ => null,
       };
     } else {
@@ -347,6 +355,14 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           'Customer may still add products. Mark as packed when packing is done.',
         _ => null,
       };
+    }
+    final due = o == null ? 0.0 : amountDue(o);
+    if (due > 0 && status != 'cancelled' && status != 'delivered') {
+      final payNote = _isStaff
+          ? 'The customer still has to pay ${taka(due)} online.'
+          : '${taka(due)} is still to be paid — tap Pay now (any time '
+                'before delivery).';
+      text = text == null ? payNote : '$text\n\n$payNote';
     }
     if (text == null) return const SizedBox.shrink();
     final c = statusColor(status);
@@ -391,6 +407,17 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         );
       }
     } else {
+      if (amountDue(o) > 0 && status != 'cancelled' && status != 'delivered') {
+        buttons.add(
+          FilledButton.icon(
+            onPressed: _busy ? null : _pay,
+            icon: const Icon(Icons.lock_outline_rounded),
+            label: Text(
+              asDouble(o['paid_amount']) > 0 ? 'Pay rest' : 'Pay now',
+            ),
+          ),
+        );
+      }
       if (customerCanCancelOrder(o)) {
         buttons.add(
           OutlinedButton.icon(
@@ -436,6 +463,24 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _pay() async {
+    setState(() => _busy = true);
+    final outcome = await payOnline(context, widget.orderId);
+    await _load();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    switch (outcome) {
+      case PaymentOutcome.paid:
+        toast(context, 'Payment received — your order is confirmed!');
+      case PaymentOutcome.failed:
+        toast(context, 'The payment did not go through.', error: true);
+      case PaymentOutcome.cancelled:
+        toast(context, 'Payment cancelled — you can pay later.');
+      case null:
+        break; // the reason was already shown
+    }
   }
 
   Future<void> _staffCancel() async {
@@ -527,9 +572,9 @@ class _Timeline extends StatelessWidget {
         Text(statusLabel(s), style: Theme.of(context).textTheme.labelSmall),
         Text(
           at == null ? ' ' : '${two(at.hour)}:${two(at.minute)}',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: scheme.outline,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.labelSmall?.copyWith(color: scheme.outline),
         ),
       ],
     );

@@ -285,6 +285,9 @@ class _OrderCard extends StatelessWidget {
     } else if (customerCanAddItems(status)) {
       hint = 'Confirmed — you can add products until it is packed';
     }
+    if (amountDue(o) > 0 && status != 'cancelled' && status != 'delivered') {
+      hint = '${taka(amountDue(o))} to pay — open the order and tap Pay now';
+    }
 
     return Material(
       color: AppColors.surface,
@@ -319,7 +322,7 @@ class _OrderCard extends StatelessWidget {
                 [
                   if (created != null) fmtDateTime(created),
                   '$qty item${qty == 1 ? '' : 's'}',
-                  paymentLabel(o['payment_method']),
+                  paymentSummary(o),
                 ].join(' • '),
                 style: AppText.meta,
               ),
