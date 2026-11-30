@@ -1,11 +1,13 @@
 // lib/widgets/app_search_bar.dart
 //
 // h48, radius 16, white, 1px border, soft shadow, leading search icon in
-// primary. Shows a clear button while text is entered.
+// primary. Shows a clear button while text is entered and a microphone for
+// searching by voice (lib/widgets/voice_search.dart).
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'voice_search.dart';
 
 class AppSearchBar extends StatelessWidget {
   const AppSearchBar({
@@ -15,7 +17,11 @@ class AppSearchBar extends StatelessWidget {
     this.onSubmitted,
     this.hint = 'Search for fruits, vegetables, groceries...',
     this.autofocus = false,
+    this.voice = true,
   });
+
+  /// Shows the microphone for searching by voice.
+  final bool voice;
 
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
@@ -68,10 +74,13 @@ class AppSearchBar extends StatelessWidget {
               size: 20,
               color: AppColors.primary,
             ),
-            suffixIcon: value.text.isEmpty
-                ? null
-                : IconButton(
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (value.text.isNotEmpty)
+                  IconButton(
                     tooltip: 'Clear search',
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(
                       Icons.close_rounded,
                       size: 18,
@@ -82,9 +91,34 @@ class AppSearchBar extends StatelessWidget {
                       onChanged?.call('');
                     },
                   ),
+                if (voice)
+                  IconButton(
+                    tooltip: 'Search by voice',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.mic_none_rounded,
+                      size: 20,
+                      color: AppColors.primary,
+                    ),
+                    onPressed: () => _voiceSearch(context),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _voiceSearch(BuildContext context) async {
+    FocusScope.of(context).unfocus();
+    final q = await showVoiceSearch(context);
+    if (q == null || q.isEmpty) return;
+    controller.value = TextEditingValue(
+      text: q,
+      selection: TextSelection.collapsed(offset: q.length),
+    );
+    onChanged?.call(q);
+    onSubmitted?.call(q);
   }
 }
