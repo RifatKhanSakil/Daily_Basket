@@ -295,6 +295,7 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 4. Profiles: auto-create on sign-up, protect the role column
 -- -----------------------------------------------------------------------------
+-- A failed profile insert never blocks sign-up (see fix_signup.sql).
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -303,19 +304,48 @@ begin
   if v_phone = '' or length(v_phone) > 11 then
     v_phone := null;
   end if;
-  insert into public.profiles (id, full_name, phone, address, role)
-  values (new.id,
-          nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
-          v_phone,
-          nullif(trim(new.raw_user_meta_data->>'address'), ''),
-          'customer')
-  on conflict (id) do nothing;
+  begin
+    insert into public.profiles (id, full_name, phone, address, role)
+    values (new.id,
+            nullif(left(trim(new.raw_user_meta_data->>'full_name'), 100), ''),
+            v_phone,
+            nullif(trim(new.raw_user_meta_data->>'address'), ''),
+            'customer')
+    on conflict (id) do nothing;
+  exception when others then
+    raise warning 'handle_new_user: profile for % not created: % (SQLSTATE %)',
+      new.id, sqlerrm, sqlstate;
+  end;
   return new;
 end $$;
 
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- Creates the signed-in user's profile if sign-up couldn't. The app calls it
+-- after every sign-in; it does nothing when the profile already exists.
+create or replace function public.ensure_my_profile()
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  v_meta  jsonb;
+  v_phone text;
+begin
+  if auth.uid() is null then
+    return;
+  end if;
+  select raw_user_meta_data into v_meta from auth.users where id = auth.uid();
+  v_phone := regexp_replace(coalesce(v_meta->>'phone', ''), '[^0-9]', '', 'g');
+  if v_phone = '' or length(v_phone) > 11 then
+    v_phone := null;
+  end if;
+  insert into public.profiles (id, full_name, phone, role)
+  values (auth.uid(), nullif(left(trim(v_meta->>'full_name'), 100), ''), v_phone, 'customer')
+  on conflict (id) do nothing;
+end $$;
+
+revoke all on function public.ensure_my_profile() from public, anon;
+grant execute on function public.ensure_my_profile() to authenticated;
 
 -- Backfill profiles for users that signed up before this trigger existed
 insert into public.profiles (id, full_name, role)
