@@ -227,6 +227,23 @@ class _OverviewTabState extends State<_OverviewTab> {
     }
   }
 
+  Future<void> _openOrders(
+    String title,
+    String subtitle,
+    Set<String> statuses,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OrdersByStatusScreen(
+          title: title,
+          subtitle: subtitle,
+          statuses: statuses,
+        ),
+      ),
+    );
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -275,6 +292,11 @@ class _OverviewTabState extends State<_OverviewTab> {
                         ? const Color(0xFFC62828)
                         : null,
                     detail: '${sales.cancelledOrders} cancelled orders',
+                    onTap: () => _openOrders(
+                      'Sales returns',
+                      'Cancelled orders',
+                      const {'cancelled'},
+                    ),
                   ),
                   _StatTile(
                     width: w,
@@ -283,6 +305,11 @@ class _OverviewTabState extends State<_OverviewTab> {
                     value: bdt(sales.netSales),
                     valueColor: const Color(0xFF2E7D32),
                     detail: '${sales.acceptedOrders} accepted orders',
+                    onTap: () => _openOrders(
+                      'Net sales',
+                      'Confirmed, packed, dispatched and delivered orders',
+                      _revenueStatuses,
+                    ),
                   ),
                   _StatTile(
                     width: w,
@@ -290,6 +317,11 @@ class _OverviewTabState extends State<_OverviewTab> {
                     label: 'Avg. net sales per order',
                     value: bdt(sales.averageOrder),
                     detail: '${count('delivered')} delivered',
+                    onTap: () => _openOrders(
+                      'Delivered orders',
+                      'Orders handed to the customer',
+                      const {'delivered'},
+                    ),
                   ),
                   _StatTile(
                     width: w,
@@ -409,8 +441,10 @@ class _StatTile extends StatelessWidget {
     this.detail,
     this.detailWidget,
     this.valueColor,
+    this.onTap,
   });
 
+  final VoidCallback? onTap;
   final double width;
   final IconData icon;
   final String label;
@@ -426,47 +460,87 @@ class _StatTile extends StatelessWidget {
       width: width,
       child: Card(
         margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: theme.textTheme.labelMedium,
-                      overflow: TextOverflow.ellipsis,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 18, color: theme.colorScheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: theme.textTheme.labelMedium,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (onTap != null)
+                      Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: theme.colorScheme.outline,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: valueColor,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  value,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: valueColor,
-                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              detailWidget ??
-                  Text(
-                    detail ?? '',
-                    style: theme.textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-            ],
+                const SizedBox(height: 2),
+                detailWidget ??
+                    Text(
+                      detail ?? '',
+                      style: theme.textTheme.bodySmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Orders behind an Overview tile (sales returns, net sales, delivered).
+class OrdersByStatusScreen extends StatelessWidget {
+  const OrdersByStatusScreen({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.statuses,
+  });
+
+  final String title;
+  final String subtitle;
+  final Set<String> statuses;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title),
+            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+      body: StaffOrdersView(role: 'admin', onlyStatuses: statuses),
     );
   }
 }

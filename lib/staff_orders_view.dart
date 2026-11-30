@@ -14,11 +14,20 @@ import 'invoice_pdf.dart';
 import 'order_details_page.dart';
 
 class StaffOrdersView extends StatefulWidget {
-  const StaffOrdersView({super.key, required this.role, this.initialStatus});
+  const StaffOrdersView({
+    super.key,
+    required this.role,
+    this.initialStatus,
+    this.onlyStatuses,
+  });
 
   /// 'inventory_manager' or 'admin'.
   final String role;
   final String? initialStatus;
+
+  /// When set, only orders with these statuses are listed (and only their
+  /// filter chips are shown). Used by the admin Overview tiles.
+  final Set<String>? onlyStatuses;
 
   @override
   State<StaffOrdersView> createState() => _StaffOrdersViewState();
@@ -71,7 +80,10 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
           .limit(500);
       if (!mounted) return;
       setState(() {
-        _orders = List<RowMap>.from(rows);
+        final only = widget.onlyStatuses;
+        _orders = List<RowMap>.from(
+          rows,
+        ).where((o) => only == null || only.contains(o['status'])).toList();
         _loading = false;
         _error = null;
       });
@@ -142,6 +154,10 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
     final items = _visible;
+    final only = widget.onlyStatuses;
+    final chipStatuses = kOrderStatuses
+        .where((s) => only == null || only.contains(s))
+        .toList();
 
     return Column(
       children: [
@@ -158,29 +174,30 @@ class _StaffOrdersViewState extends State<StaffOrdersView> {
             ),
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: Text('All (${_orders.length})'),
-                selected: _status == null,
-                onSelected: (_) => setState(() => _status = null),
-              ),
-              for (final s in kOrderStatuses)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: ChoiceChip(
-                    avatar: Icon(statusIcon(s), size: 16),
-                    label: Text('${statusLabel(s)} (${_count(s)})'),
-                    selected: _status == s,
-                    onSelected: (_) => setState(() => _status = s),
-                  ),
+        if (chipStatuses.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: Text('All (${_orders.length})'),
+                  selected: _status == null,
+                  onSelected: (_) => setState(() => _status = null),
                 ),
-            ],
+                for (final s in chipStatuses)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: ChoiceChip(
+                      avatar: Icon(statusIcon(s), size: 16),
+                      label: Text('${statusLabel(s)} (${_count(s)})'),
+                      selected: _status == s,
+                      onSelected: (_) => setState(() => _status = s),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _load,
