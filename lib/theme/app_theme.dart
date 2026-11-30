@@ -138,6 +138,44 @@ abstract final class AppText {
       body.copyWith(fontSize: 10, color: AppColors.textMuted);
 }
 
+/// Type scale for every screen: Manrope headings with tight tracking, DM Sans
+/// for reading text, muted grey for secondary lines.
+TextTheme buildAppTextTheme(TextTheme base) {
+  TextStyle head(double size, FontWeight w, double tracking) =>
+      GoogleFonts.manrope(
+        fontSize: size,
+        fontWeight: w,
+        letterSpacing: tracking,
+        height: 1.2,
+        color: AppColors.textPrimary,
+      );
+  TextStyle body(double size, FontWeight w, {Color? color, double h = 1.45}) =>
+      GoogleFonts.dmSans(
+        fontSize: size,
+        fontWeight: w,
+        height: h,
+        color: color ?? AppColors.textPrimary,
+      );
+
+  return base.copyWith(
+    displayLarge: head(48, FontWeight.w800, -1.6),
+    displayMedium: head(40, FontWeight.w800, -1.3),
+    displaySmall: head(32, FontWeight.w800, -1.0),
+    headlineLarge: head(28, FontWeight.w800, -0.9),
+    headlineMedium: head(25, FontWeight.w800, -0.7),
+    headlineSmall: head(22, FontWeight.w800, -0.6),
+    titleLarge: head(19, FontWeight.w800, -0.45),
+    titleMedium: head(16, FontWeight.w700, -0.25),
+    titleSmall: body(14, FontWeight.w700),
+    bodyLarge: body(15, FontWeight.w500),
+    bodyMedium: body(14, FontWeight.w400),
+    bodySmall: body(12.5, FontWeight.w400, color: AppColors.textSecondary),
+    labelLarge: body(14, FontWeight.w700, h: 1.2),
+    labelMedium: body(12, FontWeight.w600, color: AppColors.textSecondary),
+    labelSmall: body(11, FontWeight.w600, color: AppColors.textSecondary),
+  );
+}
+
 ThemeData buildAppTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.primary,
@@ -152,18 +190,39 @@ ThemeData buildAppTheme() {
   );
 
   final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+  final text = buildAppTextTheme(base.textTheme);
 
   return base.copyWith(
     scaffoldBackgroundColor: AppColors.background,
-    textTheme: GoogleFonts.dmSansTextTheme(base.textTheme).apply(
-      bodyColor: AppColors.textPrimary,
-      displayColor: AppColors.textPrimary,
-    ),
-    appBarTheme: const AppBarTheme(
+    textTheme: text,
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.background,
       foregroundColor: AppColors.textPrimary,
       elevation: 0,
       scrolledUnderElevation: 0,
+      titleTextStyle: text.titleLarge,
+    ),
+    listTileTheme: ListTileThemeData(
+      titleTextStyle: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+      subtitleTextStyle: text.bodySmall,
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelStyle: GoogleFonts.dmSans(fontSize: 13, fontWeight: FontWeight.w700),
+      unselectedLabelStyle: GoogleFonts.dmSans(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      unselectedLabelColor: AppColors.textSecondary,
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      extendedTextStyle: GoogleFonts.dmSans(
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      titleTextStyle: text.titleLarge,
+      contentTextStyle: text.bodyMedium,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

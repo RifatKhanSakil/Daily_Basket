@@ -857,6 +857,104 @@ class _DiscountsTabState extends State<_DiscountsTab> {
     }
   }
 
+  String? _scheduleText(RowMap p) {
+    final parts = [
+      if (asDate(p['starts_at']) case final s?) 'from ${fmtDate(s)}',
+      if (asDate(p['ends_at']) case final e?) 'until ${fmtDate(e)}',
+    ];
+    return parts.isEmpty ? null : parts.join(' ');
+  }
+
+  Widget _productRow(BuildContext context, RowMap p) {
+    final theme = Theme.of(context);
+    final price = asDouble(p['price']);
+    final d = asDouble(p['discount_percent']);
+    final per = p['unit_type'] == 'weight' ? ' / kg' : '';
+    final priceStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: theme.colorScheme.primary,
+    );
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _editProductDiscount(p),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (p['name'] ?? '').toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          if (d > 0) ...[
+                            TextSpan(
+                              text: bdt(price),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
+                            const TextSpan(text: '  '),
+                            TextSpan(
+                              text: bdt(round2(price * (1 - d / 100))),
+                              style: priceStyle,
+                            ),
+                          ] else
+                            TextSpan(text: bdt(price), style: priceStyle),
+                          if (per.isNotEmpty)
+                            TextSpan(
+                              text: per,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (d > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFE9E7),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '-${pct(d)}%',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFFC62828),
+                    ),
+                  ),
+                )
+              else
+                _IconBadge(
+                  icon: Icons.edit_outlined,
+                  color: theme.colorScheme.primary,
+                  size: 34,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -879,92 +977,233 @@ class _DiscountsTabState extends State<_DiscountsTab> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           children: [
-            Text(
-              'Occasional flat discount',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _activeFlat > 0
+            _SectionHeading(
+              icon: Icons.celebration_outlined,
+              title: 'Occasional flat discount',
+              subtitle: _activeFlat > 0
                   ? 'Now applying ${pct(_activeFlat)}% off every new order '
                         'automatically.'
-                  : 'No occasional discount is live. Create one and switch it '
-                        'on to apply it to every new order.',
-              style: theme.textTheme.bodySmall,
+                  : 'No occasional discount is live. Create one and switch '
+                        'it on to apply it to every new order.',
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             if (_promos.isEmpty)
-              const Card(
-                child: ListTile(
-                  leading: Icon(Icons.celebration_outlined),
-                  title: Text('No occasional discounts yet'),
-                  subtitle: Text('e.g. "Eid Special – 10% off"'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      _IconBadge(
+                        icon: Icons.celebration_outlined,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'No occasional discounts yet',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'e.g. "Eid Special – 10% off"',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             for (final p in _promos)
               Card(
-                child: ListTile(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
                   onTap: () => _editPromo(p),
                   onLongPress: () => _deletePromo(p),
-                  leading: CircleAvatar(
-                    child: Text(
-                      '${pct(asDouble(p['flat_discount_percent']))}%',
-                      style: const TextStyle(fontSize: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                    child: Row(
+                      children: [
+                        _PercentBadge(
+                          percent: asDouble(p['flat_discount_percent']),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (p['title'] ?? '').toString(),
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _StatePill(_promoState(p)),
+                                  if (_scheduleText(p) case final dates?)
+                                    Text(
+                                      dates,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: p['is_active'] == true,
+                          onChanged: (v) => _togglePromo(p, v),
+                        ),
+                      ],
                     ),
-                  ),
-                  title: Text((p['title'] ?? '').toString()),
-                  subtitle: Text(
-                    [
-                      _promoState(p),
-                      if (asDate(p['starts_at']) case final s?)
-                        'from ${fmtDate(s)}',
-                      if (asDate(p['ends_at']) case final e?)
-                        'until ${fmtDate(e)}',
-                    ].join(' • '),
-                  ),
-                  trailing: Switch(
-                    value: p['is_active'] == true,
-                    onChanged: (v) => _togglePromo(p, v),
                   ),
                 ),
               ),
-            const SizedBox(height: 20),
-            Text('Product discounts', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
+            const SizedBox(height: 28),
+            const _SectionHeading(
+              icon: Icons.sell_outlined,
+              title: 'Product discounts',
+              subtitle: 'Tap a product to set or remove its discount.',
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _search,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 isDense: true,
                 hintText: 'Search products',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.search_rounded),
               ),
             ),
-            const SizedBox(height: 8),
-            for (final p in prods)
-              Card(
-                child: ListTile(
-                  onTap: () => _editProductDiscount(p),
-                  title: Text((p['name'] ?? '').toString()),
-                  subtitle: Text(() {
-                    final price = asDouble(p['price']);
-                    final d = asDouble(p['discount_percent']);
-                    final per = p['unit_type'] == 'weight' ? ' / kg' : '';
-                    return d > 0
-                        ? '${bdt(price)} → ${bdt(round2(price * (1 - d / 100)))}$per'
-                        : '${bdt(price)}$per';
-                  }()),
-                  trailing: asDouble(p['discount_percent']) > 0
-                      ? Chip(
-                          label: Text(
-                            '-${pct(asDouble(p['discount_percent']))}%',
-                          ),
-                        )
-                      : const Icon(Icons.edit_outlined),
-                ),
-              ),
+            const SizedBox(height: 12),
+            for (final p in prods) _productRow(context, p),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Section title with an icon and a muted explanation underneath.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 20, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(subtitle, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+/// Icon in a soft tinted rounded square.
+class _IconBadge extends StatelessWidget {
+  const _IconBadge({required this.icon, required this.color, this.size = 44});
+
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(size * 0.32),
+      ),
+      child: Icon(icon, size: size * 0.5, color: color),
+    );
+  }
+}
+
+/// Big "15%" tile for an occasional discount.
+class _PercentBadge extends StatelessWidget {
+  const _PercentBadge({required this.percent});
+
+  final double percent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: 52,
+      height: 52,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [theme.colorScheme.primary, const Color(0xFF00897B)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: FittedBox(
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Text(
+            '${pct(percent)}%',
+            style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Live / Scheduled / Expired / Off label.
+class _StatePill extends StatelessWidget {
+  const _StatePill(this.state);
+
+  final String state;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (state) {
+      'Live' => (const Color(0xFFE3F4EA), const Color(0xFF1B7A43)),
+      'Scheduled' => (const Color(0xFFFFF4D6), const Color(0xFF8A6100)),
+      'Expired' => (const Color(0xFFFFE9E7), const Color(0xFFC62828)),
+      _ => (const Color(0xFFEFEFEF), const Color(0xFF666666)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        state,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: fg,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
@@ -1106,22 +1345,101 @@ class _PromoDialogState extends State<_PromoDialog> {
     super.dispose();
   }
 
-  Future<void> _pickRange() async {
+  /// Picks the first or last day of the offer in a small calendar pop-up
+  /// with a clear OK button. The offer runs from the start of the first day
+  /// to the end of the last day.
+  Future<void> _pickDay({required bool start}) async {
     final now = DateTime.now();
-    final r = await showDateRangePicker(
+    final today = DateTime(now.year, now.month, now.day);
+    final first = DateTime(now.year - 1);
+    final last = DateTime(now.year + 2, 12, 31);
+    var initial = (start ? _start : _end) ?? (start ? today : _start ?? today);
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
+    final d = await showDatePicker(
       context: context,
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 2, 12, 31),
-      initialDateRange: (_start != null && _end != null)
-          ? DateTimeRange(start: _start!, end: _end!)
-          : null,
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+      helpText: start ? 'Offer starts on' : 'Offer ends on',
+      confirmText: 'Set date',
+      firstDate: first,
+      lastDate: last,
+      initialDate: initial,
     );
-    if (r != null) {
-      setState(() {
-        _start = DateTime(r.start.year, r.start.month, r.start.day);
-        _end = DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59);
-      });
-    }
+    if (d == null) return;
+    setState(() {
+      if (start) {
+        _start = DateTime(d.year, d.month, d.day);
+        if (_end != null && _end!.isBefore(_start!)) _end = null;
+      } else {
+        _end = DateTime(d.year, d.month, d.day, 23, 59, 59);
+        if (_start != null && _start!.isAfter(_end!)) _start = null;
+      }
+    });
+  }
+
+  Widget _dateRow({required bool start}) {
+    final theme = Theme.of(context);
+    final value = start ? _start : _end;
+    return Material(
+      color: theme.colorScheme.primary.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _pickDay(start: start),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+          child: Row(
+            children: [
+              Icon(
+                start
+                    ? Icons.event_available_outlined
+                    : Icons.event_busy_outlined,
+                size: 20,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      start ? 'Starts' : 'Ends',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    Text(
+                      value == null
+                          ? (start ? 'Right away' : 'No end date')
+                          : fmtDate(value),
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (value != null)
+                IconButton(
+                  tooltip: 'Clear',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(() {
+                    if (start) {
+                      _start = null;
+                    } else {
+                      _end = null;
+                    }
+                  }),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(Icons.edit_calendar_outlined, size: 18),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -1209,23 +1527,17 @@ class _PromoDialogState extends State<_PromoDialog> {
                 validator: _validatePct,
               ),
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _pickRange,
-                icon: const Icon(Icons.date_range_outlined),
-                label: Text(
-                  (_start == null || _end == null)
-                      ? 'Any date (optional schedule)'
-                      : '${fmtDate(_start!)} → ${fmtDate(_end!)}',
+              SizedBox(
+                width: 280,
+                child: Text(
+                  'Schedule (optional) — tap to pick a date',
+                  style: Theme.of(context).textTheme.labelMedium,
                 ),
               ),
-              if (_start != null)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _start = null;
-                    _end = null;
-                  }),
-                  child: const Text('Clear schedule'),
-                ),
+              const SizedBox(height: 6),
+              SizedBox(width: 280, child: _dateRow(start: true)),
+              const SizedBox(height: 8),
+              SizedBox(width: 280, child: _dateRow(start: false)),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Active'),
