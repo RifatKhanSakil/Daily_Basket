@@ -1,8 +1,9 @@
 // lib/customer/home_screen.dart
 //
 // Customer Home (spec §3.1): greeting + logo header, delivery location,
-// search, promo banner, Shop by category, Best Sellers, Weekend special
-// (only while an admin promotion is live), Fresh Arrivals, Special Offers.
+// search, festive occasion banner (only while an admin promotion is live,
+// also for guests), promo banner, Shop by category, Best Sellers, Fresh
+// Arrivals, Special Offers.
 
 import 'package:flutter/material.dart';
 
@@ -12,6 +13,7 @@ import '../customer_storefront.dart'
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 import 'account_screen.dart' show showAddressEditor;
+import 'occasion_offer.dart';
 import 'product_grid.dart';
 import 'store_controller.dart';
 
@@ -161,6 +163,27 @@ class _HomeScreenState extends State<HomeScreen> {
         else
           SliverProductGrid(products: _searchResults),
       ] else ...[
+        if (store.promo != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screen,
+                20,
+                AppSpacing.screen,
+                0,
+              ),
+              child: OccasionBanner(
+                promo: store.promo!,
+                percent: store.flatPct,
+                onTap: () => showOccasionPopup(
+                  context,
+                  promo: store.promo!,
+                  percent: store.flatPct,
+                  onShop: () => widget.onOpenCategory(null),
+                ),
+              ),
+            ),
+          ),
         SliverToBoxAdapter(child: _promoBanner()),
         if (store.categories.isNotEmpty) ...[
           gap,
@@ -192,10 +215,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           SliverProductGrid(products: sellable.take(4).toList()),
-          if (store.promo != null) ...[
-            gap,
-            SliverToBoxAdapter(child: _weekendSpecial(store.promo!)),
-          ],
           gap,
           const SliverToBoxAdapter(
             child: SectionHeader(title: 'Fresh Arrivals'),
@@ -510,70 +529,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           );
         },
-      ),
-    );
-  }
-
-  // ── 6. Weekend special (live admin promotion) ─────────────────────────────
-
-  Widget _weekendSpecial(RowMap promo) {
-    final title = (promo['title'] ?? 'Weekend special').toString();
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.promoYellow,
-          borderRadius: BorderRadius.circular(AppRadius.category),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title.toUpperCase(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.body.copyWith(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                      color: AppColors.promoBrown,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Save ${pct(store.flatPct)}%',
-                    style: AppText.screenTitle,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Off your whole order — applied automatically at checkout',
-                    style: AppText.body.copyWith(
-                      fontSize: 11,
-                      color: AppColors.promoBrownText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.image),
-              child: const SizedBox(
-                width: 96,
-                height: 80,
-                child: NetImage(
-                  AppImages.weekendSpecial,
-                  background: AppColors.butterLight,
-                  fallbackIcon: Icons.local_offer_outlined,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

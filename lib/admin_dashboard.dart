@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 
 import 'common.dart';
 import 'inventory_manager_dashboard.dart';
+import 'occasion_art.dart';
 import 'staff_orders_view.dart';
 
 /// Statuses that count towards revenue (order accepted by the store).
@@ -1036,6 +1037,44 @@ class _ProductDiscountDialogState extends State<_ProductDiscountDialog> {
   }
 }
 
+/// The artwork customers will see for an occasion title.
+class _OccasionPreview extends StatelessWidget {
+  const _OccasionPreview({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final occasion = occasionFor(title);
+    final style = OccasionStyle.of(occasion);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 280,
+            height: 110,
+            child: OccasionArt(occasion: occasion),
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: 280,
+          child: Text(
+            occasion == Occasion.other
+                ? 'Customer pop-up: general offer artwork. Put Eid, Ramadan, '
+                      'Pohela Baishakh, Christmas or Black Friday in the name '
+                      'for festive artwork.'
+                : 'Customer pop-up: ${style.label} artwork',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _PromoDialog extends StatefulWidget {
   const _PromoDialog({this.promo});
 
@@ -1131,9 +1170,31 @@ class _PromoDialogState extends State<_PromoDialog> {
                   labelText: 'Occasion',
                   hintText: 'e.g. Eid Special',
                 ),
+                onChanged: (_) => setState(() {}),
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Required' : null,
               ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final name in const [
+                    'Eid Special',
+                    'Ramadan Offer',
+                    'Pohela Baishakh',
+                    'Christmas Sale',
+                    'Black Friday',
+                  ])
+                    ActionChip(
+                      label: Text(name),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _title.text = name),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _OccasionPreview(title: _title.text),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _pct,
