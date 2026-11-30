@@ -27,6 +27,7 @@ class ProductCard extends StatelessWidget {
     required this.price,
     this.oldPrice,
     this.unit,
+    this.unitWidget,
     this.imageUrl,
     this.quantity = 0,
     this.available = true,
@@ -47,6 +48,9 @@ class ProductCard extends StatelessWidget {
 
   /// e.g. "1 kg" or a short description; one line.
   final String? unit;
+
+  /// Replaces the [unit] line, e.g. a pack-size picker for weight items.
+  final Widget? unitWidget;
   final String? imageUrl;
 
   /// Quantity already in the basket.
@@ -127,13 +131,21 @@ class ProductCard extends StatelessWidget {
                         style: AppText.productName,
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        unit ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.meta,
+                      SizedBox(
+                        height: 30,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child:
+                              unitWidget ??
+                              Text(
+                                unit ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.meta,
+                              ),
+                        ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
                           Expanded(

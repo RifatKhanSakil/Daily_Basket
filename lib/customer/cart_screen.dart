@@ -16,29 +16,45 @@ import '../customer_storefront.dart'
     show cart, changeCartQty, ensureSignedIn, lineFor, productAvailable;
 import '../order_details_page.dart';
 import '../theme/app_theme.dart';
+import '../units.dart';
 import '../widgets/widgets.dart';
 import 'checkout_screen.dart';
 import 'store_controller.dart';
 
-/// RPC payload for the current basket.
+/// RPC payload for the current basket: one entry per product + pack size
+/// ({product_id, quantity[, pack_grams]}).
 List<Map<String, Object>> basketPayload() => [
   for (final e in cart.items.entries)
-    {'product_id': e.key, 'quantity': e.value},
+    if (parseCartKey(e.key) case (final pid, final grams))
+      {'product_id': pid, 'quantity': e.value, 'pack_grams': ?grams},
 ];
 
 /// Price lines for basket items that still exist in the catalogue.
 List<PriceLine> basketLines() => [
   for (final e in cart.items.entries)
-    if (store.productById(e.key) case final p?) lineFor(p, e.value),
+    if (parseCartKey(e.key) case (final pid, final grams))
+      if (store.productById(pid) case final p?)
+        lineFor(p, e.value, packGrams: grams),
 ];
 
-/// Problem with a basket line given live stock, or null when it's fine.
-String? basketIssue(String productId, int qty) {
-  final p = store.productById(productId);
+/// Problem with a basket line (key = product or product@grams) given live
+/// stock, or null when it's fine. All pack sizes of a product share its
+/// stock.
+String? basketIssue(String key, int qty) {
+  final (pid, grams) = parseCartKey(key);
+  final p = store.productById(pid);
   if (p == null) return 'No longer available — please remove it';
   if (!productAvailable(p)) return 'Out of stock — please remove it';
-  final stock = asInt(p['stock_quantity']);
-  if (qty > stock) return 'Only $stock left — reduce the quantity';
+  if (isWeightProduct(p)) {
+    if (grams == null || !packSizesOf(p).contains(grams)) {
+      return 'Pack size changed — please remove it and add again';
+    }
+  } else if (grams != null) {
+    return 'Now sold per piece — please remove it and add again';
+  }
+  if (basketUsage(cart.items, pid) > stockOf(p)) {
+    return 'Only ${stockLabel(p)} left — reduce the quantity';
+  }
   return null;
 }
 
@@ -183,7 +199,7 @@ class _CartScreenState extends State<CartScreen> {
                             if (cart.appendTarget != null)
                               _appendBanner(cart.appendTarget!),
                             for (final e in entries) ...[
-                              _BasketItem(productId: e.key, quantity: e.value),
+                              _BasketItem(itemKey: e.key, quantity: e.value),
                               const SizedBox(height: AppSpacing.grid),
                             ],
                             const SizedBox(height: 8),
@@ -329,17 +345,22 @@ class _CartScreenState extends State<CartScreen> {
 // ── Item card ───────────────────────────────────────────────────────────────
 
 class _BasketItem extends StatelessWidget {
-  const _BasketItem({required this.productId, required this.quantity});
+  const _BasketItem({required this.itemKey, required this.quantity});
 
-  final String productId;
+  /// Basket key: product id, or "id@grams" for a weight pack.
+  final String itemKey;
   final int quantity;
 
   @override
   Widget build(BuildContext context) {
+    final (productId, grams) = parseCartKey(itemKey);
     final p = store.productById(productId);
-    final issue = basketIssue(productId, quantity);
-    final stock = asInt(p?['stock_quantity']);
-    final line = p == null ? null : lineFor(p, quantity);
+    final issue = basketIssue(itemKey, quantity);
+    final line = p == null ? null : lineFor(p, quantity, packGrams: grams);
+    final canAddMore =
+        p != null &&
+        stockOf(p) - basketUsage(cart.items, productId) >=
+            stockNeeded(1, grams);
     final errorColor = Theme.of(context).colorScheme.error;
 
     return Container(
@@ -367,7 +388,10 @@ class _BasketItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  (p?['name'] ?? 'Unavailable product').toString(),
+                  [
+                    (p?['name'] ?? 'Unavailable product').toString(),
+                    if (grams != null) '· ${packLabel(grams)}',
+                  ].join(' '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.body.copyWith(
@@ -379,9 +403,15 @@ class _BasketItem extends StatelessWidget {
                 Text(
                   issue ??
                       [
-                        if ((p?['description'] ?? '').toString().isNotEmpty)
+                        if (grams != null)
+                          '${packLabel(stockNeeded(quantity, grams))} in total'
+                        else if ((p?['description'] ?? '')
+                            .toString()
+                            .isNotEmpty)
                           p!['description'].toString(),
-                        if (line != null) '${taka(line.discountedUnit)} each',
+                        if (line != null)
+                          '${taka(line.discountedUnit)} '
+                              '${grams != null ? 'per ${packLabel(grams)}' : 'each'}',
                       ].join(' • '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -406,10 +436,10 @@ class _BasketItem extends StatelessWidget {
                     _CartStepper(
                       quantity: quantity,
                       onDecrement: () => p == null
-                          ? cart.set(productId, 0)
-                          : changeCartQty(context, p, -1),
-                      onIncrement: p != null && quantity < stock
-                          ? () => changeCartQty(context, p, 1)
+                          ? cart.set(itemKey, 0)
+                          : changeCartQty(context, p, -1, packGrams: grams),
+                      onIncrement: canAddMore
+                          ? () => changeCartQty(context, p, 1, packGrams: grams)
                           : null,
                     ),
                   ],

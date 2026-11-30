@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common.dart';
 import 'customer/auth_screen.dart';
+import 'units.dart';
 
 /// Basket state lives outside the widget tree so it survives signing in,
 /// and (with a [storageKey]) is saved on the device so it survives closing
@@ -101,30 +102,43 @@ class CartController extends ChangeNotifier {
 
 final cart = CartController(storageKey: 'daily_basket.cart.v1');
 
+/// In stock and switched on: at least one piece, or the smallest pack.
 bool productAvailable(RowMap p) =>
-    p['is_available'] != false && asInt(p['stock_quantity']) > 0;
+    p['is_available'] != false && stockOf(p) >= minimumPurchase(p);
 
-PriceLine lineFor(RowMap p, int qty) => PriceLine(
-  unitPrice: asDouble(p['price']),
+/// Price line for [qty] pieces, or [qty] packs of [packGrams] for weight
+/// products (default pack when not given).
+PriceLine lineFor(RowMap p, int qty, {int? packGrams}) => PriceLine(
+  unitPrice: unitPriceFor(p, packGrams: packGrams),
   discountPercent: asDouble(p['discount_percent']),
   quantity: qty,
 );
 
-/// Adds (+1) or removes (−1) a product, respecting availability and live
-/// stock. Shared by every customer screen.
-void changeCartQty(BuildContext context, RowMap p, int delta) {
+/// Adds (+1) or removes (−1) one piece — or one pack of [packGrams] for
+/// weight products — respecting availability and live stock (all pack sizes
+/// of a product share its stock). Shared by every customer screen.
+void changeCartQty(
+  BuildContext context,
+  RowMap p,
+  int delta, {
+  int? packGrams,
+}) {
   final id = p['id'] as String;
-  final stock = asInt(p['stock_quantity']);
-  final next = cart.qtyOf(id) + delta;
-  if (delta > 0 && !productAvailable(p)) {
-    toast(context, '${p['name']} is out of stock', error: true);
-    return;
+  final grams = isWeightProduct(p) ? (packGrams ?? defaultPackOf(p)) : null;
+  final key = cartKey(id, grams);
+  final next = cart.qtyOf(key) + delta;
+  if (delta > 0) {
+    if (!productAvailable(p)) {
+      toast(context, '${p['name']} is out of stock', error: true);
+      return;
+    }
+    final needed = basketUsage(cart.items, id) + stockNeeded(delta, grams);
+    if (needed > stockOf(p)) {
+      toast(context, 'Only ${stockLabel(p)} in stock for ${p['name']}');
+      return;
+    }
   }
-  if (next > stock) {
-    toast(context, 'Only $stock in stock for ${p['name']}');
-    return;
-  }
-  cart.set(id, next);
+  cart.set(key, next);
 }
 
 /// Pushes the sign-in screen for guests. True when a user is signed in.

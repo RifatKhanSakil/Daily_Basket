@@ -12,6 +12,8 @@ RowMap product({
   String? categoryId = 'c1',
   String? description,
   String? createdAt,
+  String unitType = 'piece',
+  List<int> packSizes = const [],
 }) => {
   'id': id,
   'name': name,
@@ -23,7 +25,29 @@ RowMap product({
   'description': description,
   'image_url': null,
   'created_at': createdAt,
+  'unit_type': unitType,
+  'pack_sizes_g': packSizes,
 };
+
+/// A product sold by weight: [pricePerKg], [stockGrams], pack sizes in grams.
+RowMap weightProduct({
+  String id = 'w1',
+  String name = 'Kacha Morich',
+  num pricePerKg = 100,
+  num discountPercent = 0,
+  int stockGrams = 5000,
+  List<int> packs = const [100, 250, 500, 1000],
+  bool available = true,
+}) => product(
+  id: id,
+  name: name,
+  price: pricePerKg,
+  discountPercent: discountPercent,
+  stock: stockGrams,
+  available: available,
+  unitType: 'weight',
+  packSizes: packs,
+);
 
 RowMap category({String id = 'c1', String name = 'Vegetables'}) => {
   'id': id,

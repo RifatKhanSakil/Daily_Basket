@@ -127,7 +127,41 @@ void main() {
       }
       await t.pump();
       expect(cart.qtyOf('p1'), 2);
-      expect(find.text('Only 2 in stock for Potato'), findsOneWidget);
+      expect(find.text('Only 2 pcs in stock for Potato'), findsOneWidget);
+    });
+
+    testWidgets('weight products add packs of the chosen size', (t) async {
+      await pumpHost(t);
+      final p = weightProduct(stockGrams: 5000);
+      for (var i = 0; i < 5; i++) {
+        changeCartQty(ctx, p, 1, packGrams: 1000); // 1 kg × 5 = 5 kg
+      }
+      expect(cart.qtyOf('w1@1000'), 5);
+      changeCartQty(ctx, p, -1, packGrams: 1000);
+      changeCartQty(ctx, p, 1, packGrams: 250);
+      expect(cart.items, {'w1@1000': 4, 'w1@250': 1});
+    });
+
+    testWidgets('all pack sizes share the stock in grams', (t) async {
+      await pumpHost(t);
+      final p = weightProduct(stockGrams: 1200);
+      changeCartQty(ctx, p, 1, packGrams: 1000);
+      changeCartQty(ctx, p, 1, packGrams: 250); // would need 1.25 kg
+      await t.pump();
+      expect(cart.items, {'w1@1000': 1});
+      expect(
+        find.text('Only 1.2 kg in stock for Kacha Morich'),
+        findsOneWidget,
+      );
+      changeCartQty(ctx, p, 1, packGrams: 100);
+      changeCartQty(ctx, p, 1, packGrams: 100);
+      expect(cart.qtyOf('w1@100'), 2); // exactly 1.2 kg
+    });
+
+    testWidgets('weight products default to the 1 kg pack', (t) async {
+      await pumpHost(t);
+      changeCartQty(ctx, weightProduct(), 1);
+      expect(cart.items, {'w1@1000': 1});
     });
 
     testWidgets('refuses out-of-stock products', (t) async {

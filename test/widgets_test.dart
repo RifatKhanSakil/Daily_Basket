@@ -304,6 +304,19 @@ void main() {
       );
     });
 
+    test('main categories all have a photo', () {
+      expect(categoryImageFor('Food'), AppImages.homeBanner);
+      expect(
+        categoryImageFor('Baby Food & Care'),
+        contains('Baby_drinks_milk'),
+      );
+      expect(categoryImageFor('Home & Kitchen'), contains('Kitchen_utensils'));
+      expect(
+        categoryImageFor('Home Cleaning'),
+        contains('photo-1583947581924'),
+      );
+    });
+
     test('unknown categories get no photo (basket icon)', () {
       expect(categoryImageFor('Toys'), isNull);
     });
