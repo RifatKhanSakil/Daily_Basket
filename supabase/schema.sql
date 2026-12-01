@@ -89,6 +89,8 @@ alter table public.profiles add column if not exists phone      text;
 alter table public.profiles add column if not exists address    text;
 alter table public.profiles add column if not exists role       text not null default 'customer';
 alter table public.profiles add column if not exists created_at timestamptz not null default now();
+-- Date of birth, gender, blood group, permanent address and profile picture
+-- are added by supabase/profile.sql.
 alter table public.profiles alter column role set default 'customer';
 
 create table if not exists public.categories (

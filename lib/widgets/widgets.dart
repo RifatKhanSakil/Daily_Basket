@@ -12,4 +12,5 @@ export 'net_image.dart';
 export 'phone_field.dart';
 export 'product_card.dart';
 export 'round_icon_button.dart';
+export 'user_avatar.dart';
 export 'section_header.dart';
