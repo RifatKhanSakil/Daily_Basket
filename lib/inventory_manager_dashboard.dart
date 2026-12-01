@@ -17,6 +17,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'category_tree.dart';
 import 'common.dart';
+import 'ration_deliveries.dart';
 import 'staff_orders_view.dart';
 import 'units.dart';
 
@@ -371,6 +372,15 @@ class _InventoryManagerDashboardScreenState
             subtitle: widget.embedded ? 'Inventory' : 'Inventory Manager',
           ),
           actions: [
+            IconButton(
+              tooltip: 'Ration deliveries',
+              icon: const Icon(Icons.calendar_month_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RationDeliveriesScreen(),
+                ),
+              ),
+            ),
             IconButton(
               tooltip: 'Refresh',
               icon: const Icon(Icons.refresh),

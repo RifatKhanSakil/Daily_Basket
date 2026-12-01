@@ -7,6 +7,9 @@
 //
 // Routes (deployed with --no-verify-jwt; /init checks the user's token itself):
 //   POST /init      { order_id }  → { url }   signed-in customer starts paying
+//   POST /init      { ration_id } → { url }   same, for a Daily Basket Monthly
+//                                             ration application (bKash)
+//   POST /refund    { ration_id }             admin, after rejecting a ration
 //   POST /success | /fail | /cancel           SSLCommerz sends the browser here
 //                                             (a verified payment also confirms
 //                                             a pending order straight away)
@@ -91,7 +94,11 @@ async function init(req: Request): Promise<Response> {
     return json({ error: 'Please sign in again.' }, 401);
   }
 
-  const { order_id } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  if (typeof body.ration_id === 'string') {
+    return await initRation(body.ration_id, userData.user);
+  }
+  const { order_id } = body;
   if (typeof order_id !== 'string') return json({ error: 'Missing order.' }, 400);
 
   const { data: order, error: orderError } = await admin
@@ -176,6 +183,228 @@ async function init(req: Request): Promise<Response> {
   return json({ url: session.GatewayPageURL, tran_id: tranId, amount: due });
 }
 
+// ── Monthly ration payments ────────────────────────────────────────────────────
+// Same flow as orders, but recorded in ration_payments / ration_subscriptions
+// (supabase/ration.sql). Ration payments are always bKash. Their tran_ids start
+// with "DBR"; order payments are "DB<invoice number>-…", so the two never clash.
+
+async function initRation(
+  rationId: string,
+  user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> },
+): Promise<Response> {
+  const userId = user.id;
+  const { data: sub, error } = await admin
+    .from('ration_subscriptions')
+    .select('id, customer_id, status, total_amount, paid_amount, customer_name')
+    .eq('id', rationId)
+    .maybeSingle();
+  if (error) console.error('Ration lookup failed', error.message);
+  if (!sub || sub.customer_id !== userId) {
+    return json({ error: 'Monthly ration application not found.' }, 404);
+  }
+  if (sub.status !== 'awaiting_payment') {
+    return json({ error: 'This application does not need a payment.' }, 409);
+  }
+  const due = round2(Number(sub.total_amount) - Number(sub.paid_amount));
+  if (due <= 0) return json({ error: 'This application is already paid.' }, 409);
+
+  await admin
+    .from('ration_payments')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('ration_id', sub.id)
+    .eq('status', 'initiated');
+
+  const tranId = `DBR${sub.id.slice(0, 8)}-${Date.now().toString(36)}`.slice(0, 30);
+  const { error: insertError } = await admin.from('ration_payments').insert({
+    ration_id: sub.id,
+    tran_id: tranId,
+    amount: due,
+    method: 'bkash',
+  });
+  if (insertError) return json({ error: 'Could not start the payment.' }, 500);
+
+  const form = new URLSearchParams({
+    store_id: STORE_ID,
+    store_passwd: STORE_PASSWD,
+    total_amount: due.toFixed(2),
+    currency: 'BDT',
+    tran_id: tranId,
+    success_url: `${SELF}/success`,
+    fail_url: `${SELF}/fail`,
+    cancel_url: `${SELF}/cancel`,
+    ipn_url: `${SELF}/ipn`,
+    multi_card_name: GATEWAY_LIST.bkash,
+    cus_name: customerName(sub.customer_name, user),
+    cus_email: user.email || 'customer@example.com',
+    cus_add1: 'Dhaka',
+    cus_city: 'Dhaka',
+    cus_postcode: '1000',
+    cus_country: 'Bangladesh',
+    cus_phone: '01700000000',
+    shipping_method: 'NO',
+    num_of_item: '1',
+    product_name: 'Daily Basket Monthly ration',
+    product_category: 'Groceries',
+    product_profile: 'general',
+    value_a: sub.id,
+  });
+  const res = await fetch(`${GATEWAY}/gwprocess/v4/api.php`, { method: 'POST', body: form });
+  const session = await res.json().catch(() => null);
+  if (!session || session.status !== 'SUCCESS' || !session.GatewayPageURL) {
+    await admin.from('ration_payments').update({ status: 'failed' }).eq('tran_id', tranId);
+    console.error('SSLCommerz ration session failed', session?.failedreason ?? res.status);
+    return json(
+      { error: `Payment gateway error: ${session?.failedreason ?? 'please try again'}` },
+      502,
+    );
+  }
+  return json({ url: session.GatewayPageURL, tran_id: tranId, amount: due });
+}
+
+const isRationTran = (tranId: string) => tranId.startsWith('DBR');
+
+/** Records a verified ration payment once, then moves the ration to "waiting for approval". */
+async function confirmRationPayment(tranId: string, valId: string): Promise<boolean> {
+  const { data: payment } = await admin
+    .from('ration_payments')
+    .select('id, ration_id, amount, status')
+    .eq('tran_id', tranId)
+    .maybeSingle();
+  if (!payment) return false;
+  if (payment.status === 'paid') return true;
+
+  const v = await validate(valId);
+  const ok =
+    v &&
+    (v.status === 'VALID' || v.status === 'VALIDATED') &&
+    v.tran_id === tranId &&
+    v.value_a === payment.ration_id &&
+    (v.currency_type ?? 'BDT') === 'BDT' &&
+    Math.abs(Number(v.currency_amount ?? v.amount) - Number(payment.amount)) < 0.01;
+  if (!ok) {
+    console.error('Ration payment validation failed', tranId, v?.status);
+    return false;
+  }
+
+  const { data: updated } = await admin
+    .from('ration_payments')
+    .update({
+      status: 'paid',
+      val_id: valId,
+      card_type: v.card_type ?? null,
+      bank_tran_id: v.bank_tran_id ?? null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', payment.id)
+    .neq('status', 'paid')
+    .select('id');
+  if (updated && updated.length > 0) {
+    const { data: rows } = await admin
+      .from('ration_payments')
+      .select('amount')
+      .eq('ration_id', payment.ration_id)
+      .eq('status', 'paid');
+    const total = round2((rows ?? []).reduce((a, r) => a + Number(r.amount), 0));
+    await admin
+      .from('ration_subscriptions')
+      .update({ paid_amount: total, paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('id', payment.ration_id);
+    // Paid → now waits for the Admin. (Paid after being rejected/cancelled: refund it.)
+    await admin
+      .from('ration_subscriptions')
+      .update({ status: 'pending_approval' })
+      .eq('id', payment.ration_id)
+      .eq('status', 'awaiting_payment');
+    const { data: s } = await admin
+      .from('ration_subscriptions')
+      .select('status')
+      .eq('id', payment.ration_id)
+      .maybeSingle();
+    if (s?.status === 'rejected' || s?.status === 'cancelled') {
+      await admin
+        .from('ration_payments')
+        .update({ refund_status: 'pending' })
+        .eq('id', payment.id)
+        .is('refund_status', null);
+      await admin
+        .from('ration_subscriptions')
+        .update({ refund_status: 'pending' })
+        .eq('id', payment.ration_id);
+    }
+  }
+  return true;
+}
+
+/** Refunds a rejected ration (admin only); call again to check progress. */
+async function refundRation(req: Request, rationId: string): Promise<Response> {
+  const user = await signedInUser(req);
+  if (!user) return json({ error: 'Please sign in again.' }, 401);
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (profile?.role !== 'admin') return json({ error: 'Only an admin can refund.' }, 403);
+
+  const { data: sub } = await admin
+    .from('ration_subscriptions')
+    .select('id, status')
+    .eq('id', rationId)
+    .maybeSingle();
+  if (!sub) return json({ error: 'Application not found.' }, 404);
+  if (sub.status !== 'rejected' && sub.status !== 'cancelled') {
+    return json({ error: 'Only rejected applications are refunded.' }, 409);
+  }
+
+  const { data: payments } = await admin
+    .from('ration_payments')
+    .select('id, tran_id, amount, val_id, bank_tran_id, refund_status, refund_trans_id, refund_ref_id')
+    .eq('ration_id', sub.id)
+    .eq('status', 'paid');
+  for (const p of (payments ?? []) as PaymentRow[]) {
+    if (p.refund_status === 'refunded') continue;
+    try {
+      await refundPayment(p, 'Daily Basket Monthly ration rejected', 'ration_payments');
+    } catch (e) {
+      console.error('Ration refund failed', p.tran_id, e);
+      await setRefund(
+        p.id,
+        { refund_status: 'failed', refund_error: String(e).slice(0, 255) },
+        'ration_payments',
+      );
+    }
+  }
+
+  const { data: rows } = await admin
+    .from('ration_payments')
+    .select('amount, refund_status, refund_error')
+    .eq('ration_id', sub.id)
+    .eq('status', 'paid');
+  const list = rows ?? [];
+  const refunded = round2(
+    list.filter((r) => r.refund_status === 'refunded').reduce((a, r) => a + Number(r.amount), 0),
+  );
+  const status =
+    list.length > 0 && list.every((r) => r.refund_status === 'refunded')
+      ? 'refunded'
+      : list.some((r) => r.refund_status === 'failed')
+        ? 'failed'
+        : list.some((r) => r.refund_status === 'processing')
+          ? 'processing'
+          : 'pending';
+  await admin
+    .from('ration_subscriptions')
+    .update({
+      refund_status: status,
+      refunded_amount: refunded,
+      updated_at: new Date().toISOString(),
+      ...(status === 'refunded' ? { refunded_at: new Date().toISOString() } : {}),
+    })
+    .eq('id', sub.id);
+  const error = list.find((r) => r.refund_error)?.refund_error ?? null;
+  return json({ refund_status: status, refunded_amount: refunded, error, test: !LIVE });
+}
+
 /** Asks SSLCommerz whether [valId] is a real, completed payment. */
 async function validate(valId: string) {
   const q = new URLSearchParams({
@@ -191,6 +420,7 @@ async function validate(valId: string) {
 
 /** Records a verified payment once (success page and IPN may both arrive). */
 async function confirmPayment(tranId: string, valId: string): Promise<boolean> {
+  if (isRationTran(tranId)) return await confirmRationPayment(tranId, valId);
   const { data: payment } = await admin
     .from('order_payments')
     .select('id, order_id, amount, status')
@@ -296,7 +526,9 @@ async function refund(req: Request): Promise<Response> {
   const user = await signedInUser(req);
   if (!user) return json({ error: 'Please sign in again.' }, 401);
 
-  const { order_id } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  if (typeof body.ration_id === 'string') return await refundRation(req, body.ration_id);
+  const { order_id } = body;
   if (typeof order_id !== 'string') return json({ error: 'Missing order.' }, 400);
 
   const { data: order } = await admin
@@ -327,7 +559,7 @@ async function refund(req: Request): Promise<Response> {
   for (const p of (payments ?? []) as PaymentRow[]) {
     if (p.refund_status === 'refunded') continue;
     try {
-      await refundPayment(p, order.invoice_no);
+      await refundPayment(p, `Daily Basket order ${order.invoice_no} cancelled`);
     } catch (e) {
       console.error('Refund failed', p.tran_id, e);
       await setRefund(p.id, { refund_status: 'failed', refund_error: String(e).slice(0, 255) });
@@ -336,15 +568,23 @@ async function refund(req: Request): Promise<Response> {
   return json(await refreshRefundStatus(order.id));
 }
 
-async function setRefund(paymentId: string, fields: Record<string, unknown>) {
+async function setRefund(
+  paymentId: string,
+  fields: Record<string, unknown>,
+  table: 'order_payments' | 'ration_payments' = 'order_payments',
+) {
   await admin
-    .from('order_payments')
+    .from(table)
     .update({ ...fields, updated_at: new Date().toISOString() })
     .eq('id', paymentId);
 }
 
 /** Starts the refund of one paid attempt, or checks one already started. */
-async function refundPayment(p: PaymentRow, invoiceNo: number) {
+async function refundPayment(
+  p: PaymentRow,
+  remark: string,
+  table: 'order_payments' | 'ration_payments' = 'order_payments',
+) {
   // Test mode (sandbox store): simulate the refund. SSLCommerz is not
   // contacted and no money moves; the order just shows as refunded.
   if (!LIVE) {
@@ -354,7 +594,7 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
       refund_ref_id: `TEST-${p.tran_id}`.slice(0, 50),
       refunded_at: new Date().toISOString(),
       refund_error: null,
-    });
+    }, table);
     return;
   }
 
@@ -370,7 +610,7 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
     if (r?.APIConnect !== 'DONE') {
       await setRefund(p.id, {
         refund_error: `Refund check: ${r?.errorReason || r?.APIConnect || `HTTP ${res.status}`}`,
-      });
+      }, table);
       return;
     }
     if (r.status === 'refunded') {
@@ -378,14 +618,14 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
         refund_status: 'refunded',
         refunded_at: new Date().toISOString(),
         refund_error: null,
-      });
+      }, table);
     } else if (r.status === 'cancelled') {
       await setRefund(p.id, {
         refund_status: 'failed',
         refund_error: r.errorReason || 'SSLCommerz cancelled the refund',
-      });
+      }, table);
     } else {
-      await setRefund(p.id, { refund_status: 'processing', refund_error: null });
+      await setRefund(p.id, { refund_status: 'processing', refund_error: null }, table);
     }
     return;
   }
@@ -394,13 +634,13 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
   let bankTranId = p.bank_tran_id;
   if (!bankTranId && p.val_id) {
     bankTranId = (await validate(p.val_id))?.bank_tran_id ?? null;
-    if (bankTranId) await setRefund(p.id, { bank_tran_id: bankTranId });
+    if (bankTranId) await setRefund(p.id, { bank_tran_id: bankTranId }, table);
   }
   if (!bankTranId) {
     await setRefund(p.id, {
       refund_status: 'failed',
       refund_error: 'SSLCommerz did not return the bank transaction id',
-    });
+    }, table);
     return;
   }
 
@@ -410,7 +650,7 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
     bank_tran_id: bankTranId,
     refund_trans_id: refundTransId,
     refund_amount: Number(p.amount).toFixed(2),
-    refund_remarks: `Daily Basket order ${invoiceNo} cancelled`,
+    refund_remarks: remark,
     refe_id: p.tran_id,
     store_id: STORE_ID,
     store_passwd: STORE_PASSWD,
@@ -425,7 +665,7 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
       refund_trans_id: refundTransId,
       refund_ref_id: r.refund_ref_id ?? null,
       refund_error: null,
-    });
+    }, table);
   } else {
     console.error('SSLCommerz refund refused', p.tran_id, r ?? res.status);
     await setRefund(p.id, {
@@ -434,7 +674,7 @@ async function refundPayment(p: PaymentRow, invoiceNo: number) {
       refund_error: String(
         r?.errorReason || r?.APIConnect || `SSLCommerz answered HTTP ${res.status}`,
       ).slice(0, 255),
-    });
+    }, table);
   }
 }
 
@@ -474,7 +714,7 @@ async function refreshRefundStatus(orderId: string) {
 async function markUnpaid(tranId: string, status: 'failed' | 'cancelled') {
   if (!tranId) return;
   await admin
-    .from('order_payments')
+    .from(isRationTran(tranId) ? 'ration_payments' : 'order_payments')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('tran_id', tranId)
     .eq('status', 'initiated');

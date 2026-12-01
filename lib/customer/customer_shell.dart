@@ -18,6 +18,7 @@ import 'category_listing_screen.dart';
 import 'home_screen.dart';
 import 'my_orders_screen.dart';
 import 'occasion_offer.dart';
+import 'ration_screen.dart';
 import 'store_controller.dart';
 
 class CustomerShell extends StatefulWidget {
@@ -120,6 +121,21 @@ class _CustomerShellState extends State<CustomerShell> {
 
   void _openCart() => setState(() => _tab = AppTab.cart);
 
+  /// Home banner: the Monthly tab once approved, else the application page.
+  Future<void> _openRation() async {
+    if (!await ensureSignedIn(context) || !mounted) return;
+    await store.load(silent: true);
+    if (!mounted) return;
+    if (store.hasRationTab) {
+      setState(() => _tab = AppTab.ration);
+    } else {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const RationScreen()));
+      store.load(silent: true);
+    }
+  }
+
   Future<void> _openAccount() async {
     if (!await ensureSignedIn(context) || !mounted) return;
     setState(() => _tab = AppTab.account);
@@ -130,6 +146,7 @@ class _CustomerShellState extends State<CustomerShell> {
       case AppTab.home:
       case AppTab.categories:
       case AppTab.cart:
+      case AppTab.ration:
         if (tab == AppTab.categories && _tab != AppTab.categories) {
           _categorySelection.value = null;
         }
@@ -155,6 +172,9 @@ class _CustomerShellState extends State<CustomerShell> {
             AppTab.categories => 1,
             AppTab.cart => 2,
             AppTab.account => 3,
+            // The Monthly tab only exists while the customer has a ration
+            // (e.g. signing out while on it falls back to Home).
+            AppTab.ration => store.hasRationTab ? 4 : 0,
             _ => 0,
           },
           children: [
@@ -163,6 +183,7 @@ class _CustomerShellState extends State<CustomerShell> {
               onOpenAccount: _openAccount,
               onOpenOrders: _openOrders,
               onSignIn: _signIn,
+              onOpenRation: _openRation,
             ),
             CategoryListingScreen(
               selection: _categorySelection,
@@ -177,13 +198,17 @@ class _CustomerShellState extends State<CustomerShell> {
               onBack: () => setState(() => _tab = AppTab.home),
               onOpenOrders: _openOrders,
             ),
+            RationScreen(onBack: () => setState(() => _tab = AppTab.home)),
           ],
         ),
         bottomNavigationBar: ListenableBuilder(
-          listenable: cart,
+          listenable: Listenable.merge([cart, store]),
           builder: (context, _) => AppBottomNav(
-            current: _tab,
+            current: _tab == AppTab.ration && !store.hasRationTab
+                ? AppTab.home
+                : _tab,
             cartCount: cart.count,
+            showRation: store.hasRationTab,
             onSelect: _select,
           ),
         ),

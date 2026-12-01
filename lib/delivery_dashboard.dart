@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'common.dart';
+import 'ration_deliveries.dart';
 import 'delivery_code.dart';
 
 class DeliveryDashboardScreen extends StatefulWidget {
@@ -94,6 +95,13 @@ class _DeliveryDashboardScreenState extends State<DeliveryDashboardScreen> {
       appBar: AppBar(
         title: const Text('Deliveries'),
         actions: [
+          IconButton(
+            tooltip: 'Ration deliveries',
+            icon: const Icon(Icons.calendar_month_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const RationDeliveriesScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),

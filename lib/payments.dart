@@ -37,7 +37,32 @@ bool isPaymentDoneUrl(String url) =>
 
 /// Pays what is still due on [orderId]. Returns null if the payment page
 /// could not be opened (the reason is shown as a toast).
-Future<PaymentOutcome?> payOnline(BuildContext context, Object orderId) async {
+Future<PaymentOutcome?> payOnline(BuildContext context, Object orderId) =>
+    _payThroughGateway(
+      context,
+      body: {'order_id': orderId.toString()},
+      refId: orderId,
+    );
+
+/// Pays a Daily Basket Monthly ration application with bKash. Same secure
+/// page and outcomes as [payOnline].
+Future<PaymentOutcome?> payRation(BuildContext context, Object rationId) =>
+    _payThroughGateway(
+      context,
+      body: {'ration_id': rationId.toString()},
+      refId: rationId,
+      what: 'ration',
+      table: 'ration_payments',
+    );
+
+Future<PaymentOutcome?> _payThroughGateway(
+  BuildContext context, {
+  required Map<String, dynamic> body,
+  required Object refId,
+  String what = 'order',
+  String table = 'order_payments',
+}) async {
+  final orderId = refId; // used in log lines and the web check below
   // The Supabase client sends the signed-in user's JWT as the bearer token on
   // functions.invoke (refreshing it first if needed); without a session it
   // would send only the anon key and /init would answer 401.
@@ -51,10 +76,7 @@ Future<PaymentOutcome?> payOnline(BuildContext context, Object orderId) async {
   String url;
   String? tranId;
   try {
-    final res = await db.functions.invoke(
-      'sslcommerz/init',
-      body: {'order_id': orderId.toString()},
-    );
+    final res = await db.functions.invoke('sslcommerz/init', body: body);
     final data = res.data;
     final u = data is Map ? data['url'] : null;
     if (u is! String || u.isEmpty) {
@@ -87,11 +109,16 @@ Future<PaymentOutcome?> payOnline(BuildContext context, Object orderId) async {
   final outcome = await Navigator.of(context).push<PaymentOutcome>(
     MaterialPageRoute(
       builder: (_) => kIsWeb
-          ? WebPaymentScreen(url: url, orderId: orderId, tranId: tranId)
+          ? WebPaymentScreen(
+              url: url,
+              orderId: orderId,
+              tranId: tranId,
+              table: table,
+            )
           : PaymentScreen(url: url),
     ),
   );
-  _logPayment('order $orderId payment outcome: ${outcome?.name ?? 'closed'}');
+  _logPayment('$what $orderId payment outcome: ${outcome?.name ?? 'closed'}');
   return outcome ?? PaymentOutcome.cancelled;
 }
 
@@ -178,8 +205,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
       context,
       title: 'Cancel the payment?',
       message:
-          'Your order is saved. You can pay later from the order page, any '
-          'time before delivery.',
+          'Nothing is lost: your order or ration application is saved. You can '
+          'pay later from its page.',
       action: 'Cancel payment',
       destructive: true,
     );
@@ -261,11 +288,15 @@ class WebPaymentScreen extends StatefulWidget {
     required this.url,
     required this.orderId,
     this.tranId,
+    this.table = 'order_payments',
   });
 
   final String url;
   final Object orderId;
   final String? tranId;
+
+  /// Table holding this attempt: order_payments or ration_payments.
+  final String table;
 
   @override
   State<WebPaymentScreen> createState() => _WebPaymentScreenState();
@@ -310,7 +341,7 @@ class _WebPaymentScreenState extends State<WebPaymentScreen> {
       PaymentOutcome? outcome;
       if (widget.tranId != null) {
         final row = await db
-            .from('order_payments')
+            .from(widget.table)
             .select('status')
             .eq('tran_id', widget.tranId!)
             .maybeSingle();
@@ -352,7 +383,7 @@ class _WebPaymentScreenState extends State<WebPaymentScreen> {
       title: 'Stop waiting for the payment?',
       message:
           'If you already paid, it will still be recorded. Otherwise you can '
-          'pay later from the order page, any time before delivery.',
+          'pay later from the order or ration page.',
       action: 'Stop waiting',
       destructive: true,
     );

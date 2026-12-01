@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../category_tree.dart';
 import '../common.dart';
+import '../ration.dart';
 
 class StoreController extends ChangeNotifier {
   List<RowMap> categories = const [];
@@ -71,6 +72,35 @@ class StoreController extends ChangeNotifier {
   /// Signed-in customer's orders that are not delivered/cancelled yet.
   int activeOrders = 0;
 
+  /// The customer's latest Daily Basket Monthly (ration) application, if any.
+  RowMap? ration;
+
+  /// True while the ration is approved and its month has not ended.
+  bool get hasActiveRation =>
+      ration != null && rationStatusOf(ration!) == 'active';
+
+  /// The "Daily Basket Monthly" tab shows once a ration was approved (and
+  /// stays after it ends, so the customer can renew).
+  bool get hasRationTab =>
+      ration != null &&
+      ration!['approved_at'] != null &&
+      const {'active', 'expired'}.contains(rationStatusOf(ration!));
+
+  Future<RowMap?> _fetchRation(String uid) async {
+    try {
+      return await db
+          .from('ration_subscriptions')
+          .select()
+          .eq('customer_id', uid)
+          .neq('status', 'cancelled')
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+    } catch (_) {
+      return null; // ration.sql not run yet, or offline: no ration
+    }
+  }
+
   bool loading = true;
   String? error;
 
@@ -86,6 +116,7 @@ class StoreController extends ChangeNotifier {
     _unsubscribe = listenToTables('store-controller', [
       'products',
       'promotions',
+      'ration_subscriptions',
     ], () => load(silent: true));
     _authSub = db.auth.onAuthStateChange.listen((s) {
       if (s.event == AuthChangeEvent.signedIn ||
@@ -140,6 +171,7 @@ class StoreController extends ChangeNotifier {
       _scheduleRefresh(now, switchedOn);
       profile = uid == null ? null : results[4] as RowMap?;
       activeOrders = uid == null ? 0 : (results[5] as List).length;
+      ration = uid == null ? null : await _fetchRation(uid);
       error = null;
     } catch (e) {
       error = errorText(e);
