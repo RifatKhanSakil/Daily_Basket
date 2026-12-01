@@ -59,10 +59,11 @@ String priceUnitLabel(RowMap p) {
 int stockOf(RowMap p) => asInt(p['stock_quantity']);
 
 /// Human stock text: "12.5 kg" / "40 pcs".
-String stockLabel(RowMap p) {
-  final s = stockOf(p);
-  return isWeightProduct(p) ? packLabel(s) : '$s pcs';
-}
+String stockLabel(RowMap p) => amountLabel(p, stockOf(p));
+
+/// [amount] (grams for weight products, pieces otherwise) as text.
+String amountLabel(RowMap p, int amount) =>
+    isWeightProduct(p) ? packLabel(amount) : '$amount pcs';
 
 /// How much stock [quantity] units use: grams for packs, pieces otherwise.
 int stockNeeded(int quantity, int? packGrams) =>

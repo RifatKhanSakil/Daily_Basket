@@ -2,17 +2,18 @@
 //
 // Maps a products row onto ProductCard (live stock + basket quantity) and
 // lays cards out in a 2-column sliver grid. Weight products get a pack-size
-// picker (100 gm / 250 gm / 500 gm / 1 kg …); + and − add or remove packs of
-// the chosen size, so 1 kg × 5 = 5 kg.
+// picker (100 gm / 250 gm / 500 gm / 1 kg …); ADD, then + and −, add or remove
+// packs of the chosen size, so 1 kg × 5 = 5 kg. Tapping a card opens the
+// product detail page (description, stock level).
 
 import 'package:flutter/material.dart';
 
 import '../common.dart';
-import '../customer_storefront.dart'
-    show cart, changeCartQty, lineFor, productAvailable;
+import '../customer_storefront.dart' show cart, lineFor, productAvailable;
 import '../theme/app_theme.dart';
 import '../units.dart';
 import '../widgets/widgets.dart';
+import 'product_detail_screen.dart';
 
 Widget productCardFor(BuildContext context, RowMap p) =>
     CatalogProductCard(key: ValueKey(p['id']), product: p);
@@ -70,9 +71,13 @@ class _CatalogProductCardState extends State<CatalogProductCard> {
       quantity: qty,
       available: productAvailable(p),
       canIncrement: canAddMore,
-      onAdd: () => changeCartQty(context, p, 1, packGrams: pack),
-      onIncrement: () => changeCartQty(context, p, 1, packGrams: pack),
-      onDecrement: () => changeCartQty(context, p, -1, packGrams: pack),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p)),
+      ),
+      // ADD also says how much of this product is left in stock.
+      onAdd: () => addWithStockNote(context, p, pack),
+      onIncrement: () => changeWithStockNote(context, p, 1, pack),
+      onDecrement: () => changeWithStockNote(context, p, -1, pack),
     );
   }
 }
