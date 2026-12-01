@@ -24,6 +24,48 @@ Future<void> pumpInApp(WidgetTester t, Widget child, {Size? size}) =>
     );
 
 void main() {
+  group('chip label colors (never white on white)', () {
+    Color? labelColor(WidgetTester t, String text) => t
+        .widget<RichText>(
+          find.descendant(
+            of: find.widgetWithText(RawChip, text),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style
+        ?.color;
+
+    testWidgets('unselected pack-size chip is dark, selected is white', (
+      t,
+    ) async {
+      await pumpInApp(
+        t,
+        Wrap(
+          children: [
+            FilterChip(
+              label: const Text('100 gm'),
+              selected: false,
+              onSelected: (_) {},
+            ),
+            FilterChip(
+              label: const Text('1 kg'),
+              selected: true,
+              onSelected: (_) {},
+            ),
+          ],
+        ),
+      );
+      expect(labelColor(t, '100 gm'), AppColors.textPrimary);
+      expect(labelColor(t, '1 kg'), Colors.white);
+    });
+
+    testWidgets('action chips (stock +/-) are dark', (t) async {
+      await pumpInApp(t, ActionChip(label: const Text('+5'), onPressed: () {}));
+      expect(labelColor(t, '+5'), AppColors.textPrimary);
+    });
+  });
+
   group('discountPercentOf', () {
     test('rounds the saving to a whole percent', () {
       expect(discountPercentOf(80, 100), 20);

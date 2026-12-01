@@ -272,7 +272,17 @@ ThemeData buildAppTheme() {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.small),
       ),
-      labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+      checkmarkColor: Colors.white,
+      // White on the green selected chip, dark on the white unselected one.
+      labelStyle: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.white
+              : AppColors.textPrimary,
+        ),
+      ),
     ),
     dividerTheme: const DividerThemeData(
       color: AppColors.divider,
