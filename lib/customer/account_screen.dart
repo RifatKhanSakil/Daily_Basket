@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 
 import '../common.dart';
 import '../customer_storefront.dart' show cart;
+import '../profile_fields.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
+import 'profile_screen.dart';
 import 'store_controller.dart';
 
 class AccountScreen extends StatelessWidget {
@@ -54,17 +56,13 @@ class AccountScreen extends StatelessWidget {
                 const SizedBox(height: 20),
                 Row(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: AppColors.mint,
-                        borderRadius: BorderRadius.circular(AppRadius.category),
-                      ),
-                      child: const Icon(
-                        Icons.person_outline_rounded,
-                        size: 28,
-                        color: AppColors.primary,
+                    InkWell(
+                      onTap: () => _openProfile(context),
+                      customBorder: const CircleBorder(),
+                      child: UserAvatar(
+                        url: store.profile?['avatar_url']?.toString(),
+                        name: name,
+                        size: 64,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -94,6 +92,14 @@ class AccountScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.section),
+                _MenuRow(
+                  icon: Icons.account_circle_outlined,
+                  label: 'My profile',
+                  trailing: profileCompleteness(store.profile) < 1
+                      ? '${profileCompletenessLabel(store.profile)} complete'
+                      : null,
+                  onTap: () => _openProfile(context),
+                ),
                 _MenuRow(
                   icon: Icons.receipt_long_outlined,
                   label: 'My orders',
@@ -150,6 +156,11 @@ class AccountScreen extends StatelessWidget {
     );
   }
 }
+
+/// Opens "My profile" (details and profile picture).
+Future<void> _openProfile(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
 
 Future<void> _showSheet(BuildContext context, Widget child) =>
     showModalBottomSheet(
