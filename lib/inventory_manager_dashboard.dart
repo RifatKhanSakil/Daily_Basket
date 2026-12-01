@@ -1726,19 +1726,23 @@ class _ProductFormPageState extends State<_ProductFormPage> {
                     ? null
                     : (v) => setState(() => _available = v),
               ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(_isEdit ? 'Save changes' : 'Create product'),
-              ),
             ],
+          ),
+        ),
+        // Pinned below the form and kept clear of the phone's navigation bar.
+        bottomNavigationBar: SafeArea(
+          // Extra lift so the button clears the 3-button / gesture bar.
+          minimum: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_outlined),
+            label: Text(_isEdit ? 'Save changes' : 'Create product'),
           ),
         ),
       ),
