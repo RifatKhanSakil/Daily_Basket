@@ -114,6 +114,30 @@ void main() {
       expect(added, 1);
     });
 
+    testWidgets('shows a text ADD button, not a + icon', (t) async {
+      var added = 0;
+      await pumpInApp(
+        t,
+        ProductCard(name: 'Potato', price: 45, onAdd: () => added++),
+        size: size,
+      );
+      expect(find.text('ADD'), findsOneWidget);
+      expect(find.byIcon(Icons.add_rounded), findsNothing);
+      await t.tap(find.text('ADD'));
+      expect(added, 1);
+    });
+
+    testWidgets('tapping the card calls onTap', (t) async {
+      var taps = 0;
+      await pumpInApp(
+        t,
+        ProductCard(name: 'Potato', price: 45, onTap: () => taps++),
+        size: size,
+      );
+      await t.tap(find.text('Potato'));
+      expect(taps, 1);
+    });
+
     testWidgets('becomes a stepper once in the basket', (t) async {
       var inc = 0, dec = 0;
       await pumpInApp(

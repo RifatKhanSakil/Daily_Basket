@@ -3,7 +3,7 @@
 // White card, radius 20, 1px borderCard, padding 10, soft shadow.
 // Square image (radius 16, productImageBg) with an "NN% OFF" accent badge.
 // Below: name, unit, then price (+ struck-through old price) ⟷ add button
-// (40×40 radius 12 primary "+"). With qty > 0 the button becomes a stepper
+// (outlined "ADD" button). With qty > 0 the button becomes a stepper
 // (h40, radius 12, primary: − qty +).
 //
 // Pure presentation — callers map their data and pass callbacks.
@@ -175,8 +175,7 @@ class ProductCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           if (quantity <= 0)
-                            _SquareButton(
-                              icon: Icons.add_rounded,
+                            AddButton(
                               tooltip: 'Add $name',
                               onPressed: available ? onAdd : null,
                             )
@@ -219,30 +218,43 @@ class _Badge extends StatelessWidget {
   );
 }
 
-class _SquareButton extends StatelessWidget {
-  const _SquareButton({required this.icon, this.onPressed, this.tooltip});
+/// Outlined "ADD" button shown until the product is in the basket.
+class AddButton extends StatelessWidget {
+  const AddButton({super.key, this.onPressed, this.tooltip});
 
-  final IconData icon;
   final VoidCallback? onPressed;
   final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.small);
+    final color = onPressed == null
+        ? AppColors.primary.withValues(alpha: 0.35)
+        : AppColors.primary;
     return Tooltip(
       message: tooltip ?? '',
       child: Material(
-        color: onPressed == null
-            ? AppColors.primary.withValues(alpha: 0.35)
-            : AppColors.primary,
-        borderRadius: radius,
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: color, width: 1.5),
+        ),
         child: InkWell(
           borderRadius: radius,
           onTap: onPressed,
           child: SizedBox(
-            width: 40,
+            width: 62,
             height: 40,
-            child: Icon(icon, color: Colors.white, size: 20),
+            child: Center(
+              child: Text(
+                'ADD',
+                style: AppText.body.copyWith(
+                  color: color,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
           ),
         ),
       ),
