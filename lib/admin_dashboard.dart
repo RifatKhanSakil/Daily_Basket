@@ -13,9 +13,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'common.dart';
+import 'admin_ration.dart';
 import 'inventory_manager_dashboard.dart';
 import 'occasion_art.dart';
 import 'staff_orders_view.dart';
+import 'theme/app_theme.dart';
 
 /// Statuses that count towards revenue (order accepted by the store).
 const _revenueStatuses = {
@@ -79,7 +81,7 @@ class AdminDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const BrandTitle(subtitle: 'Admin'),
@@ -105,6 +107,7 @@ class AdminDashboardScreen extends StatelessWidget {
               Tab(icon: Icon(Icons.insights_outlined), text: 'Overview'),
               Tab(icon: Icon(Icons.receipt_long_outlined), text: 'Orders'),
               Tab(icon: Icon(Icons.local_offer_outlined), text: 'Discounts'),
+              Tab(icon: Icon(Icons.calendar_month_outlined), text: 'Ration'),
             ],
           ),
         ),
@@ -113,6 +116,7 @@ class AdminDashboardScreen extends StatelessWidget {
             _OverviewTab(),
             StaffOrdersView(role: 'admin'),
             _DiscountsTab(),
+            RationAdminTab(),
           ],
         ),
       ),
@@ -1600,7 +1604,14 @@ class _PromoDialogState extends State<_PromoDialog> {
                     'Black Friday',
                   ])
                     ActionChip(
-                      label: Text(name),
+                      // Green text (the white default vanished on white chips).
+                      label: Text(
+                        name,
+                        style: const TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => setState(() => _title.text = name),
                     ),

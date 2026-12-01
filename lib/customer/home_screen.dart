@@ -14,7 +14,9 @@ import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 import 'account_screen.dart' show showAddressEditor;
 import 'occasion_offer.dart';
+import '../ration.dart';
 import 'product_grid.dart';
+import 'ration_screen.dart' show RationBadge;
 import 'store_controller.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -24,6 +26,7 @@ class HomeScreen extends StatefulWidget {
     required this.onOpenAccount,
     required this.onOpenOrders,
     required this.onSignIn,
+    required this.onOpenRation,
   });
 
   /// Opens the category listing; null = all categories.
@@ -31,6 +34,9 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenAccount;
   final VoidCallback onOpenOrders;
   final VoidCallback onSignIn;
+
+  /// Daily Basket Monthly: the Monthly tab, or the application page.
+  final VoidCallback onOpenRation;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -185,6 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         SliverToBoxAdapter(child: _promoBanner()),
+        SliverToBoxAdapter(child: _rationBanner()),
         if (store.categories.isNotEmpty) ...[
           gap,
           SliverToBoxAdapter(
@@ -267,7 +274,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const AppLogo(),
+                    // "Ration" pill beside the logo while a monthly ration is active.
+                    Row(
+                      children: [
+                        const Flexible(child: AppLogo()),
+                        if (store.hasActiveRation) ...[
+                          const SizedBox(width: 8),
+                          const RationBadge(),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -389,6 +405,87 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   // ── 3. Promo banner ───────────────────────────────────────────────────────
+
+  /// "Daily Basket Monthly" card: apply, or see the current ration.
+  Widget _rationBanner() {
+    final sub = store.ration;
+    final status = sub == null ? null : rationStatusOf(sub);
+    final String title;
+    final String subtitle;
+    if (status == 'active') {
+      title = 'Your monthly ration';
+      subtitle = '${rationDaysLeft(sub!)} days left · tap to view';
+    } else if (status == 'pending_approval') {
+      title = 'Ration waiting for approval';
+      subtitle = 'Payment received · tap to view';
+    } else if (status == 'awaiting_payment') {
+      title = 'Ration confirmed: pay now';
+      subtitle = 'Pay the month with bKash · tap to continue';
+    } else if (status == 'pending_review') {
+      title = 'Ration application sent';
+      subtitle = 'The Admin is reviewing it · tap to view';
+    } else {
+      title = 'Daily Basket Monthly';
+      subtitle =
+          'Milk, oil, salt, sugar, vegetables, meat & fish — every month';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screen,
+        16,
+        AppSpacing.screen,
+        0,
+      ),
+      child: Material(
+        color: AppColors.mintLight,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          onTap: widget.onOpenRation,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.calendar_month_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: AppText.body.copyWith(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle, style: AppText.meta),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.primary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _promoBanner() {
     void shopNow() => widget.onOpenCategory(

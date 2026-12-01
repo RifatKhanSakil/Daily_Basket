@@ -1,14 +1,14 @@
 // lib/widgets/app_bottom_nav.dart
 //
 // White 95% bar with a 1px top border; 4 items: Home, Categories, Cart,
-// Account. Active item: icon inside a mintLight rounded-12 pill, primary
+// Account (+ "Monthly" once the customer has an approved ration). Active item: icon inside a mintLight rounded-12 pill, primary
 // color. Inactive: iconGrey. Label 9 w700. Cart shows an accent count badge.
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-enum AppTab { home, categories, cart, account }
+enum AppTab { home, categories, cart, ration, account }
 
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
@@ -16,11 +16,15 @@ class AppBottomNav extends StatelessWidget {
     required this.current,
     required this.onSelect,
     this.cartCount = 0,
+    this.showRation = false,
   });
 
   final AppTab current;
   final ValueChanged<AppTab> onSelect;
   final int cartCount;
+
+  /// Adds the Daily Basket Monthly tab (approved ration).
+  final bool showRation;
 
   static const _items = [
     (AppTab.home, Icons.home_outlined, Icons.home_rounded, 'Home'),
@@ -35,6 +39,12 @@ class AppBottomNav extends StatelessWidget {
       Icons.shopping_bag_outlined,
       Icons.shopping_bag_rounded,
       'Cart',
+    ),
+    (
+      AppTab.ration,
+      Icons.calendar_month_outlined,
+      Icons.calendar_month_rounded,
+      'Monthly',
     ),
     (
       AppTab.account,
@@ -60,15 +70,16 @@ class AppBottomNav extends StatelessWidget {
           child: Row(
             children: [
               for (final (tab, icon, activeIcon, label) in _items)
-                Expanded(
-                  child: _NavItem(
-                    icon: current == tab ? activeIcon : icon,
-                    label: label,
-                    active: current == tab,
-                    badge: tab == AppTab.cart ? cartCount : 0,
-                    onTap: () => onSelect(tab),
+                if (tab != AppTab.ration || showRation)
+                  Expanded(
+                    child: _NavItem(
+                      icon: current == tab ? activeIcon : icon,
+                      label: label,
+                      active: current == tab,
+                      badge: tab == AppTab.cart ? cartCount : 0,
+                      onTap: () => onSelect(tab),
+                    ),
                   ),
-                ),
             ],
           ),
         ),
