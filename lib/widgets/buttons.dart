@@ -42,8 +42,8 @@ class _PrimaryButtonState extends State<PrimaryButton> {
   @override
   Widget build(BuildContext context) {
     final bg = !_enabled
-        ? AppColors.primary.withValues(alpha: 0.45)
-        : (_pressed ? AppColors.primaryDark : AppColors.primary);
+        ? AppColors.primaryFill.withValues(alpha: 0.45)
+        : (_pressed ? AppColors.primaryDark : AppColors.primaryFill);
     final textStyle = AppText.body.copyWith(
       fontSize: 14,
       fontWeight: FontWeight.w700,

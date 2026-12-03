@@ -69,7 +69,7 @@ class AppSearchBar extends StatelessWidget {
             enabledBorder: noBorder,
             focusedBorder: noBorder,
             contentPadding: const EdgeInsets.symmetric(vertical: 14),
-            prefixIcon: const Icon(
+            prefixIcon: Icon(
               Icons.search_rounded,
               size: 20,
               color: AppColors.primary,
@@ -81,7 +81,7 @@ class AppSearchBar extends StatelessWidget {
                   IconButton(
                     tooltip: 'Clear search',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
                       size: 18,
                       color: AppColors.iconGrey,
@@ -95,7 +95,7 @@ class AppSearchBar extends StatelessWidget {
                   IconButton(
                     tooltip: 'Search by voice',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.mic_none_rounded,
                       size: 20,
                       color: AppColors.primary,

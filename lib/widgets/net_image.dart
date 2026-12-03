@@ -12,19 +12,23 @@ class NetImage extends StatelessWidget {
     this.url, {
     super.key,
     this.fit = BoxFit.cover,
-    this.background = AppColors.productImageBg,
+    this.background,
     this.fallbackIcon = Icons.shopping_basket_outlined,
     this.iconSize = 28,
   });
 
   final String? url;
   final BoxFit fit;
-  final Color background;
+
+  /// Defaults to [AppColors.productImageBg].
+  final Color? background;
   final IconData fallbackIcon;
   final double iconSize;
 
+  Color get _background => background ?? AppColors.productImageBg;
+
   Widget _fallback() => ColoredBox(
-    color: background,
+    color: _background,
     child: Center(
       child: Icon(fallbackIcon, size: iconSize, color: AppColors.iconGrey),
     ),
@@ -41,7 +45,7 @@ class NetImage extends StatelessWidget {
       height: double.infinity,
       loadingBuilder: (context, child, progress) => progress == null
           ? child
-          : ColoredBox(color: background, child: const SizedBox.expand()),
+          : ColoredBox(color: _background, child: const SizedBox.expand()),
       errorBuilder: (_, _, _) => _fallback(),
     );
   }

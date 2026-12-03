@@ -42,7 +42,7 @@ class RoundIconButton extends StatelessWidget {
       color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: const BorderSide(color: AppColors.roundButtonBorder),
+        side: BorderSide(color: AppColors.roundButtonBorder),
       ),
       child: InkWell(
         borderRadius: radius,
@@ -77,6 +77,7 @@ class RoundIconButton extends StatelessWidget {
                 child: Text(
                   badgeCount > 99 ? '99+' : '$badgeCount',
                   style: AppText.body.copyWith(
+                    color: AppColors.onAccent,
                     fontSize: 9,
                     fontWeight: FontWeight.w800,
                   ),

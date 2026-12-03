@@ -262,7 +262,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: AppColors.primary,
+                    color: AppColors.primaryFill,
                     shape: BoxShape.circle,
                     border: Border.all(color: AppColors.background, width: 2),
                   ),

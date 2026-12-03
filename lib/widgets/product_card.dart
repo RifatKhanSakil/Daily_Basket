@@ -213,7 +213,11 @@ class _Badge extends StatelessWidget {
     ),
     child: Text(
       text,
-      style: AppText.body.copyWith(fontSize: 9, fontWeight: FontWeight.w800),
+      style: AppText.body.copyWith(
+        color: AppColors.onAccent,
+        fontSize: 9,
+        fontWeight: FontWeight.w800,
+      ),
     ),
   );
 }
@@ -292,7 +296,7 @@ class _Stepper extends StatelessWidget {
     return Container(
       height: 40,
       decoration: BoxDecoration(
-        color: AppColors.primary,
+        color: AppColors.primaryFill,
         borderRadius: BorderRadius.circular(AppRadius.small),
       ),
       child: Row(

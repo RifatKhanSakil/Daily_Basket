@@ -205,7 +205,7 @@ class _PhoneFieldState extends State<PhoneField> {
                 child: Container(
                   margin: const EdgeInsets.only(right: 10),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     border: Border(
                       right: BorderSide(color: AppColors.inputBorder),
                     ),
@@ -222,7 +222,7 @@ class _PhoneFieldState extends State<PhoneField> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.arrow_drop_down_rounded,
                         color: AppColors.iconGrey,
                       ),

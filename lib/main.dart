@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'admin_dashboard.dart';
@@ -14,6 +15,7 @@ export 'customer/auth_screen.dart' show AuthScreen;
 import 'inventory_manager_dashboard.dart';
 import 'supabase_config.dart';
 import 'theme/app_theme.dart';
+import 'theme/theme_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +24,7 @@ Future<void> main() async {
     publishableKey: kSupabaseAnonKey,
   );
   await cart.restore(); // basket saved on this device
+  await themeController.restore(); // Light / Dark / System
   runApp(const DailyBasketApp());
 }
 
@@ -35,7 +38,8 @@ class DailyBasketApp extends StatefulWidget {
   State<DailyBasketApp> createState() => _DailyBasketAppState();
 }
 
-class _DailyBasketAppState extends State<DailyBasketApp> {
+class _DailyBasketAppState extends State<DailyBasketApp>
+    with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<AuthState>? _authSub;
   bool _resetOpen = false;
@@ -43,6 +47,9 @@ class _DailyBasketAppState extends State<DailyBasketApp> {
   @override
   void initState() {
     super.initState();
+    AppColors.isDark = _wantsDark;
+    themeController.addListener(_applyTheme);
+    WidgetsBinding.instance.addObserver(this);
     // Opening the password-reset email link signs the user in with a
     // recovery session; show "Set a new password" on top of everything.
     _authSub = db.auth.onAuthStateChange.listen((state) {
@@ -54,8 +61,33 @@ class _DailyBasketAppState extends State<DailyBasketApp> {
 
   @override
   void dispose() {
+    themeController.removeListener(_applyTheme);
+    WidgetsBinding.instance.removeObserver(this);
     _authSub?.cancel();
     super.dispose();
+  }
+
+  bool get _wantsDark => themeController.isDark(
+    WidgetsBinding.instance.platformDispatcher.platformBrightness,
+  );
+
+  /// The phone switched between light and dark.
+  @override
+  void didChangePlatformBrightness() => _applyTheme();
+
+  /// Switches the palette and rebuilds every widget. [AppColors] is not an
+  /// inherited widget, so nothing would otherwise notice the change; pages,
+  /// scroll positions and form input are kept.
+  void _applyTheme() {
+    final dark = _wantsDark;
+    if (!mounted || dark == AppColors.isDark) return;
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    setState(() => AppColors.isDark = dark);
+    (context as Element).visitChildren(rebuild);
   }
 
   Future<void> _openPasswordReset(String? email) async {
@@ -82,6 +114,8 @@ class _DailyBasketAppState extends State<DailyBasketApp> {
       title: 'Daily Basket',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
+      // Switch at once, together with the AppColors palette.
+      themeAnimationDuration: Duration.zero,
       // Centered app column (max 520) on wide windows / Chrome. Wraps the
       // Navigator, so dialogs and bottom sheets stay inside the column too.
       builder: (context, child) => AppShell(child: child ?? const SizedBox()),
@@ -97,19 +131,32 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.pageBackdrop,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: AppSpacing.maxContentWidth,
-          ),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              color: AppColors.background,
-              boxShadow: [BoxShadow(color: Color(0x141E4A39), blurRadius: 60)],
+    // Status and navigation bar icons that stay visible on pages without an
+    // app bar.
+    final overlay = AppColors.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: AppColors.background,
+      ),
+      child: ColoredBox(
+        color: AppColors.pageBackdrop,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppSpacing.maxContentWidth,
             ),
-            child: child,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                boxShadow: [
+                  BoxShadow(color: Color(0x141E4A39), blurRadius: 60),
+                ],
+              ),
+              child: child,
+            ),
           ),
         ),
       ),

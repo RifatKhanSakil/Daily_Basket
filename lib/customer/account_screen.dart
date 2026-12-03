@@ -10,6 +10,8 @@ import '../common.dart';
 import '../customer_storefront.dart' show cart;
 import '../profile_fields.dart';
 import '../theme/app_theme.dart';
+import '../theme/theme_controller.dart';
+import '../widgets/appearance.dart';
 import '../widgets/widgets.dart';
 import 'profile_screen.dart';
 import 'store_controller.dart';
@@ -116,6 +118,15 @@ class AccountScreen extends StatelessWidget {
                   label: 'Payment methods',
                   onTap: () => _showSheet(context, const _PaymentSheet()),
                 ),
+                ListenableBuilder(
+                  listenable: themeController,
+                  builder: (context, _) => _MenuRow(
+                    icon: Icons.dark_mode_outlined,
+                    label: 'Appearance',
+                    trailing: themeModeLabel(themeController.mode),
+                    onTap: () => showAppearanceSheet(context),
+                  ),
+                ),
                 _MenuRow(
                   icon: Icons.help_outline_rounded,
                   label: 'Help & support',
@@ -195,7 +206,7 @@ class _MenuRow extends StatelessWidget {
         color: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
-          side: const BorderSide(color: AppColors.cardBorder),
+          side: BorderSide(color: AppColors.cardBorder),
         ),
         child: InkWell(
           borderRadius: radius,
@@ -233,10 +244,7 @@ class _MenuRow extends StatelessWidget {
                         style: AppText.link.copyWith(fontSize: 10),
                       ),
                     ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.iconGrey,
-                  ),
+                  Icon(Icons.chevron_right_rounded, color: AppColors.iconGrey),
                 ],
               ),
             ),

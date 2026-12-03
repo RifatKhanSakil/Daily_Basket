@@ -551,7 +551,7 @@ class _Hero extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const NetImage(
+            NetImage(
               AppImages.authHero,
               background: AppColors.authHero,
               fallbackIcon: Icons.eco_outlined,
@@ -560,8 +560,8 @@ class _Hero extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    AppColors.primary.withValues(alpha: 0.7),
-                    AppColors.primary.withValues(alpha: 0),
+                    AppColors.primaryFill.withValues(alpha: 0.7),
+                    AppColors.primaryFill.withValues(alpha: 0),
                   ],
                 ),
               ),
@@ -577,7 +577,7 @@ class _Hero extends StatelessWidget {
                     Text(
                       'Freshness, every day.',
                       style: AppText.screenTitle.copyWith(
-                        color: AppColors.surface,
+                        color: Colors.white,
                         height: 1.1,
                       ),
                     ),
@@ -586,7 +586,7 @@ class _Hero extends StatelessWidget {
                       'Quality groceries across Dhaka.',
                       style: AppText.body.copyWith(
                         fontSize: 11,
-                        color: AppColors.surface.withValues(alpha: 0.8),
+                        color: Colors.white.withValues(alpha: 0.8),
                       ),
                     ),
                   ],
@@ -609,7 +609,7 @@ class _OrDivider extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Row(
         children: [
-          const Expanded(child: Divider(color: AppColors.divider)),
+          Expanded(child: Divider(color: AppColors.divider)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text(
@@ -620,7 +620,7 @@ class _OrDivider extends StatelessWidget {
               ),
             ),
           ),
-          const Expanded(child: Divider(color: AppColors.divider)),
+          Expanded(child: Divider(color: AppColors.divider)),
         ],
       ),
     );
@@ -636,7 +636,7 @@ class _GoogleBadge extends StatelessWidget {
       width: 24,
       height: 24,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
         shape: BoxShape.circle,
         boxShadow: AppShadows.search,
@@ -670,16 +670,16 @@ class _MethodTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.small);
-    final fg = selected ? AppColors.surface : AppColors.textPrimary;
+    final fg = selected ? Colors.white : AppColors.textPrimary;
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.primary : AppColors.surface,
+        color: selected ? AppColors.primaryFill : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
-            color: selected ? AppColors.primary : AppColors.inputBorder,
+            color: selected ? AppColors.primaryFill : AppColors.inputBorder,
           ),
         ),
         child: InkWell(

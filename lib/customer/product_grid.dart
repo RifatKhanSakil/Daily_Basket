@@ -115,7 +115,7 @@ class PackPicker extends StatelessWidget {
               isDense: true,
               borderRadius: BorderRadius.circular(AppRadius.small),
               dropdownColor: AppColors.surface,
-              icon: const Icon(
+              icon: Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 16,
                 color: AppColors.textPrimary,

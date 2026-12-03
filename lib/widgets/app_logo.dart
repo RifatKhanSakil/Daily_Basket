@@ -31,7 +31,7 @@ class AppLogo extends StatelessWidget {
               width: size,
               height: size,
               color: AppColors.mint,
-              child: const Icon(
+              child: Icon(
                 Icons.shopping_basket_outlined,
                 color: AppColors.primary,
               ),

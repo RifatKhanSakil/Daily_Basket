@@ -636,8 +636,8 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (status) {
       'active' => AppColors.primary,
-      'pending_approval' => const Color(0xFFB26A00),
-      'rejected' => const Color(0xFFC62828),
+      'pending_approval' => AppColors.warning,
+      'rejected' => AppColors.danger,
       _ => AppColors.textSecondary,
     };
     return Container(
@@ -998,7 +998,7 @@ class _RationSettingsScreenState extends State<RationSettingsScreen> {
             'Budget in ৳ · ${rationPeriodLabel('${item['period']}')} · '
             '${_categoryName(item['category_id'])}',
             style: _categoryName(item['category_id']) == 'no category set'
-                ? const TextStyle(color: Color(0xFFC62828))
+                ? TextStyle(color: AppColors.danger)
                 : null,
           ),
           trailing: const Icon(Icons.edit_outlined),
@@ -1030,7 +1030,7 @@ class _RationSettingsScreenState extends State<RationSettingsScreen> {
         title: Text('${item['name']}'),
         subtitle: Text(
           subtitle,
-          style: warn ? const TextStyle(color: Color(0xFFC62828)) : null,
+          style: warn ? TextStyle(color: AppColors.danger) : null,
         ),
         trailing: const Icon(Icons.edit_outlined),
         onTap: () => _editItem(item),

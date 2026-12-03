@@ -293,7 +293,7 @@ class _DeliveryCard extends StatelessWidget {
                   ),
                 ),
                 if (delivered)
-                  const Chip(
+                  Chip(
                     avatar: Icon(Icons.check_circle, color: AppColors.primary),
                     label: Text('Delivered'),
                     visualDensity: VisualDensity.compact,
@@ -335,7 +335,7 @@ class _DeliveryCard extends StatelessWidget {
                   child: Text(
                     rationDueLineText(l),
                     style: l['kind'] == 'pick_missing'
-                        ? const TextStyle(color: Color(0xFFB26A00))
+                        ? TextStyle(color: AppColors.warning)
                         : null,
                   ),
                 ),

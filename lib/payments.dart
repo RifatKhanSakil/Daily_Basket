@@ -416,7 +416,7 @@ class _WebPaymentScreenState extends State<WebPaymentScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.lock_outline_rounded,
                     size: 40,
                     color: AppColors.primary,

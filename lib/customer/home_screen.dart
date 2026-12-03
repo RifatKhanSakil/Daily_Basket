@@ -301,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: InkWell(
                     onTap: widget.onOpenAccount,
                     customBorder: const CircleBorder(),
-                    child: const CircleAvatar(
+                    child: CircleAvatar(
                       radius: 20,
                       backgroundColor: AppColors.mint,
                       child: Icon(
@@ -331,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: AppColors.butterLight,
                       borderRadius: BorderRadius.circular(AppRadius.small),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.location_on_outlined,
                       size: 17,
                       color: AppColors.primary,
@@ -357,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 2),
-                  const Icon(
+                  Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 14,
                     color: AppColors.textPrimary,
@@ -385,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
     child: Row(
       children: [
-        const Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
+        Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
@@ -450,7 +450,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primary,
+                    color: AppColors.primaryFill,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
@@ -475,10 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.primary,
-                ),
+                Icon(Icons.chevron_right_rounded, color: AppColors.primary),
               ],
             ),
           ),
@@ -504,7 +501,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.banner),
         child: Container(
-          color: AppColors.primary,
+          color: AppColors.primaryFill,
           constraints: const BoxConstraints(minHeight: 190),
           child: Stack(
             children: [
@@ -518,9 +515,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       colors: [Colors.transparent, Colors.black],
                       stops: [0, 0.35],
                     ).createShader(rect),
-                    child: const NetImage(
+                    child: NetImage(
                       AppImages.homeBanner,
-                      background: AppColors.primary,
+                      background: AppColors.primaryFill,
                       fallbackIcon: Icons.eco_outlined,
                     ),
                   ),
@@ -543,6 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Text(
                         'FREE DELIVERY',
                         style: AppText.body.copyWith(
+                          color: AppColors.onAccent,
                           fontSize: 9,
                           fontWeight: FontWeight.w800,
                         ),
@@ -584,6 +582,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Text(
                             'Shop Now',
                             style: AppText.body.copyWith(
+                              color: AppColors.onAccent,
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                             ),
@@ -666,7 +665,7 @@ class _SignInButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadius.small);
     return Material(
-      color: AppColors.primary,
+      color: AppColors.primaryFill,
       borderRadius: radius,
       child: InkWell(
         onTap: onPressed,

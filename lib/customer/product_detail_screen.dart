@@ -52,7 +52,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       icon = Icons.remove_shopping_cart_outlined;
     } else if (isLowStock(p)) {
       text = 'Only ${stockLabel(p)} left';
-      color = const Color(0xFFE65100);
+      color = AppColors.warningStrong;
       icon = Icons.warning_amber_rounded;
     } else {
       text = 'In stock: ${stockLabel(p)}';
@@ -132,6 +132,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                   child: Text(
                                     '$off% OFF',
                                     style: AppText.body.copyWith(
+                                      color: AppColors.onAccent,
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                     ),

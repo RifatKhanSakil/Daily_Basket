@@ -381,7 +381,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
                   isExpanded: true,
                   borderRadius: radius,
                   dropdownColor: AppColors.surface,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 18,
                     color: AppColors.textPrimary,
@@ -402,13 +402,13 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
           const SizedBox(width: 10),
           Material(
             color: _showFilters || filtersOn
-                ? AppColors.primary
+                ? AppColors.primaryFill
                 : AppColors.surface,
             shape: RoundedRectangleBorder(
               borderRadius: radius,
               side: BorderSide(
                 color: _showFilters || filtersOn
-                    ? AppColors.primary
+                    ? AppColors.primaryFill
                     : AppColors.border,
               ),
             ),
@@ -425,7 +425,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
                         Icons.tune_rounded,
                         size: 17,
                         color: _showFilters || filtersOn
-                            ? AppColors.surface
+                            ? Colors.white
                             : AppColors.textPrimary,
                       ),
                       const SizedBox(width: 6),
@@ -435,7 +435,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: _showFilters || filtersOn
-                              ? AppColors.surface
+                              ? Colors.white
                               : AppColors.textPrimary,
                         ),
                       ),
@@ -505,7 +505,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
       button: true,
       selected: on,
       child: Material(
-        color: on ? AppColors.primary : AppColors.quickChip,
+        color: on ? AppColors.primaryFill : AppColors.quickChip,
         borderRadius: radius,
         child: InkWell(
           borderRadius: radius,
@@ -519,7 +519,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
                   const Icon(
                     Icons.check_rounded,
                     size: 13,
-                    color: AppColors.surface,
+                    color: Colors.white,
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -528,7 +528,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
                   style: AppText.body.copyWith(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: on ? AppColors.surface : AppColors.primary,
+                    color: on ? Colors.white : AppColors.primary,
                   ),
                 ),
               ],
@@ -553,7 +553,7 @@ class _CategoryListingScreenState extends State<CategoryListingScreen> {
               color: AppColors.mintLight,
               borderRadius: BorderRadius.circular(AppRadius.category),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.shopping_basket_outlined,
               color: AppColors.primary,
               size: 28,

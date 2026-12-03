@@ -233,7 +233,7 @@ class _OccasionPopup extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 380),
             child: Material(
-              color: Colors.white,
+              color: AppColors.surface,
               elevation: 24,
               borderRadius: BorderRadius.circular(28),
               clipBehavior: Clip.antiAlias,
@@ -338,7 +338,9 @@ class _OccasionPopup extends StatelessWidget {
                                   fontSize: 11,
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: 1.2,
-                                  color: style.deep,
+                                  color: AppColors.isDark
+                                      ? style.accent
+                                      : style.deep,
                                 ),
                               ),
                             ),
@@ -347,7 +349,9 @@ class _OccasionPopup extends StatelessWidget {
                           ShaderMask(
                             blendMode: BlendMode.srcIn,
                             shaderCallback: (r) => LinearGradient(
-                              colors: style.strong == null
+                              colors: AppColors.isDark
+                                  ? [style.accent, style.accent]
+                                  : style.strong == null
                                   ? style.colors
                                   : [style.deep, style.accent],
                             ).createShader(r),

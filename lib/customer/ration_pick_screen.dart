@@ -270,7 +270,7 @@ class _PickRow extends StatelessWidget {
             Container(
               height: 40,
               decoration: BoxDecoration(
-                color: AppColors.primary,
+                color: AppColors.primaryFill,
                 borderRadius: BorderRadius.circular(AppRadius.small),
               ),
               child: Row(

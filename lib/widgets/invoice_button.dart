@@ -47,7 +47,7 @@ class _InvoiceButtonState extends State<InvoiceButton> {
     final enabled = widget.enabled;
     final fg = enabled ? AppColors.primary : AppColors.textHint;
     final icon = _busy
-        ? const SizedBox(
+        ? SizedBox(
             width: 14,
             height: 14,
             child: CircularProgressIndicator(
