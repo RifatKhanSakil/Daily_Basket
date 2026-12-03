@@ -47,7 +47,7 @@ class SectionHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(actionLabel, style: AppText.link),
-                    const Icon(
+                    Icon(
                       Icons.chevron_right_rounded,
                       size: 15,
                       color: AppColors.primary,

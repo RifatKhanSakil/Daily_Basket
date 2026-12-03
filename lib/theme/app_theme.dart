@@ -9,49 +9,134 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 abstract final class AppColors {
-  static const primary = Color(0xFF00695C);
-  static const primaryDark = Color(0xFF00574C);
-  static const accent = Color(0xFFFFC928);
-  static const brandGreen = Color(0xFF168A50);
+  /// Which palette the getters below return. Set only by [DailyBasketApp],
+  /// which then rebuilds every widget.
+  static bool isDark = false;
 
-  static const background = Color(0xFFFFFDF5);
+  static Color _pick(Color light, Color dark) => isDark ? dark : light;
+
+  /// Green *behind* white text (buttons, banners, selected chips). [primary]
+  /// is the green for text and icons, lighter in dark mode.
+  static Color get primaryFill =>
+      _pick(const Color(0xFF00695C), const Color(0xFF00796B));
+
+  /// Text on the yellow [accent], which is the same in both modes.
+  static const onAccent = Color(0xFF222222);
+
+  // Status colors for text and icons, and the tinted boxes behind them.
+  static Color get success =>
+      _pick(const Color(0xFF2E7D32), const Color(0xFF81C784));
+  static Color get successBg =>
+      _pick(const Color(0xFFE3F4EA), const Color(0xFF1C3626));
+  static Color get warning =>
+      _pick(const Color(0xFFB26A00), const Color(0xFFFFB74D));
+  static Color get warningStrong =>
+      _pick(const Color(0xFFE65100), const Color(0xFFFF9E66));
+  static Color get warningBg =>
+      _pick(const Color(0xFFFFF3E0), const Color(0xFF3B2C15));
+  static Color get danger =>
+      _pick(const Color(0xFFC62828), const Color(0xFFFF8A80));
+  static Color get dangerBg =>
+      _pick(const Color(0xFFFFE9E7), const Color(0xFF40201F));
+  static Color get info =>
+      _pick(const Color(0xFF1565C0), const Color(0xFF90CAF9));
+  static Color get infoBg =>
+      _pick(const Color(0xFFE3EEFF), const Color(0xFF1B2C45));
+  static Color get neutralBg =>
+      _pick(const Color(0xFFEFEFEF), const Color(0xFF2C322E));
+
+  static Color get primary =>
+      _pick(const Color(0xFF00695C), const Color(0xFF5CC8B4));
+  static Color get primaryDark =>
+      _pick(const Color(0xFF00574C), const Color(0xFF00695C));
+  static const accent = Color(0xFFFFC928);
+  static Color get brandGreen =>
+      _pick(const Color(0xFF168A50), const Color(0xFF5CCB8C));
+
+  static Color get background =>
+      _pick(const Color(0xFFFFFDF5), const Color(0xFF121613));
 
   /// Page color outside the centered app column (wide windows / Chrome).
-  static const pageBackdrop = Color(0xFFEDF2EE);
-  static const surface = Color(0xFFFFFFFF);
+  static Color get pageBackdrop =>
+      _pick(const Color(0xFFEDF2EE), const Color(0xFF0A0D0B));
+  static Color get surface =>
+      _pick(const Color(0xFFFFFFFF), const Color(0xFF1C221E));
 
-  static const textPrimary = Color(0xFF222222);
-  static const textSecondary = Color(0xFF707070);
-  static const textMuted = Color(0xFF888888);
-  static const textHint = Color(0xFF999999);
-  static const iconGrey = Color(0xFF8B8B8B);
+  static Color get textPrimary =>
+      _pick(const Color(0xFF222222), const Color(0xFFECEFEA));
+  static Color get textSecondary =>
+      _pick(const Color(0xFF707070), const Color(0xFFB3BAB4));
+  static Color get textMuted =>
+      _pick(const Color(0xFF888888), const Color(0xFF9AA29C));
+  static Color get textHint =>
+      _pick(const Color(0xFF999999), const Color(0xFF858D87));
+  static Color get iconGrey =>
+      _pick(const Color(0xFF8B8B8B), const Color(0xFF959D97));
 
-  static const border = Color(0xFFE6E2D7);
-  static const roundButtonBorder = Color(0xFFE8E4D9);
-  static const inputBorder = Color(0xFFDEDACF);
-  static const inputHint = Color(0xFFAAAAAA);
-  static const borderCard = Color(0xFFEEEADF);
-  static const divider = Color(0xFFE5E1D4);
+  static Color get border =>
+      _pick(const Color(0xFFE6E2D7), const Color(0xFF333B35));
+  static Color get roundButtonBorder =>
+      _pick(const Color(0xFFE8E4D9), const Color(0xFF333B35));
+  static Color get inputBorder =>
+      _pick(const Color(0xFFDEDACF), const Color(0xFF3C453F));
+  static Color get inputHint =>
+      _pick(const Color(0xFFAAAAAA), const Color(0xFF7C857F));
+  static Color get borderCard =>
+      _pick(const Color(0xFFEEEADF), const Color(0xFF2E352F));
+  static Color get divider =>
+      _pick(const Color(0xFFE5E1D4), const Color(0xFF2E352F));
 
-  static const mintLight = Color(0xFFE2F1E7);
-  static const mint = Color(0xFFDDEEE6);
-  static const categoryTile = Color(0xFFE7F2EA);
-  static const productImageBg = Color(0xFFF4F2EB);
-  static const butterLight = Color(0xFFFFF4C9);
-  static const promoYellow = Color(0xFFFFF0B8);
-  static const promoBrown = Color(0xFF8A6900);
-  static const promoBrownText = Color(0xFF6E5B20);
+  static Color get mintLight =>
+      _pick(const Color(0xFFE2F1E7), const Color(0xFF1E3A2E));
+  static Color get mint =>
+      _pick(const Color(0xFFDDEEE6), const Color(0xFF213F32));
+  static Color get categoryTile =>
+      _pick(const Color(0xFFE7F2EA), const Color(0xFF1F342A));
+  static Color get productImageBg =>
+      _pick(const Color(0xFFF4F2EB), const Color(0xFF262C28));
+  static Color get butterLight =>
+      _pick(const Color(0xFFFFF4C9), const Color(0xFF3A3318));
+  static Color get promoYellow =>
+      _pick(const Color(0xFFFFF0B8), const Color(0xFF3F3715));
+  static Color get promoBrown =>
+      _pick(const Color(0xFF8A6900), const Color(0xFFF2CF63));
+  static Color get promoBrownText =>
+      _pick(const Color(0xFF6E5B20), const Color(0xFFDCC98A));
 
   // Neutral text shades used by specific components (spec §1/§3).
-  static const textLabel = Color(0xFF444444); // field labels, category labels
-  static const textGreeting = Color(0xFF555555); // "Good morning, …"
-  static const textBody = Color(0xFF666666); // auth footer copy
-  static const iconToggle = Color(0xFF777777); // password eye, empty-state copy
+  static Color get textLabel => _pick(
+    const Color(0xFF444444),
+    const Color(0xFFD0D5D0),
+  ); // field labels, category labels
+  static Color get textGreeting => _pick(
+    const Color(0xFF555555),
+    const Color(0xFFC0C6C1),
+  ); // "Good morning, …"
+  static Color get textBody => _pick(
+    const Color(0xFF666666),
+    const Color(0xFFB0B7B1),
+  ); // auth footer copy
+  static Color get iconToggle => _pick(
+    const Color(0xFF777777),
+    const Color(0xFF9FA7A1),
+  ); // password eye, empty-state copy
 
-  static const authHero = Color(0xFFDCEFE4); // auth hero image frame
-  static const heroText = Color(0xFF39645A); // listing hero subtitle
-  static const cardBorder = Color(0xFFEBE7DC); // cart items, account rows
-  static const quickChip = Color(0xFFEDF6F0); // listing quick-filter chips
+  static Color get authHero => _pick(
+    const Color(0xFFDCEFE4),
+    const Color(0xFF213A2F),
+  ); // auth hero image frame
+  static Color get heroText => _pick(
+    const Color(0xFF39645A),
+    const Color(0xFFA8D5C8),
+  ); // listing hero subtitle
+  static Color get cardBorder => _pick(
+    const Color(0xFFEBE7DC),
+    const Color(0xFF2F3630),
+  ); // cart items, account rows
+  static Color get quickChip => _pick(
+    const Color(0xFFEDF6F0),
+    const Color(0xFF1F332B),
+  ); // listing quick-filter chips
   static const google = Color(0xFF4285F4); // Google "G"
   static const imageScrim = Color(0x8C222222); // "Out of stock" overlay
 }
@@ -177,8 +262,10 @@ TextTheme buildAppTextTheme(TextTheme base) {
 }
 
 ThemeData buildAppTheme() {
+  final brightness = AppColors.isDark ? Brightness.dark : Brightness.light;
   final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.primary,
+    seedColor: const Color(0xFF00695C),
+    brightness: brightness,
     primary: AppColors.primary,
     secondary: AppColors.accent,
     surface: AppColors.surface,
@@ -227,7 +314,7 @@ ThemeData buildAppTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: AppColors.surface,
-      hintStyle: const TextStyle(color: AppColors.inputHint, fontSize: 14),
+      hintStyle: TextStyle(color: AppColors.inputHint, fontSize: 14),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: border(AppColors.inputBorder),
       enabledBorder: border(AppColors.inputBorder),
@@ -236,7 +323,7 @@ ThemeData buildAppTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.primaryFill,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
         shape: RoundedRectangleBorder(
@@ -250,7 +337,7 @@ ThemeData buildAppTheme() {
         foregroundColor: AppColors.primary,
         backgroundColor: AppColors.surface,
         minimumSize: const Size.fromHeight(52),
-        side: const BorderSide(color: AppColors.inputBorder),
+        side: BorderSide(color: AppColors.inputBorder),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.button),
         ),
@@ -262,13 +349,13 @@ ThemeData buildAppTheme() {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.card),
-        side: const BorderSide(color: AppColors.borderCard),
+        side: BorderSide(color: AppColors.borderCard),
       ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surface,
-      selectedColor: AppColors.primary,
-      side: const BorderSide(color: AppColors.border),
+      selectedColor: AppColors.primaryFill,
+      side: BorderSide(color: AppColors.border),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.small),
       ),
@@ -284,9 +371,6 @@ ThemeData buildAppTheme() {
         ),
       ),
     ),
-    dividerTheme: const DividerThemeData(
-      color: AppColors.divider,
-      thickness: 1,
-    ),
+    dividerTheme: DividerThemeData(color: AppColors.divider, thickness: 1),
   );
 }

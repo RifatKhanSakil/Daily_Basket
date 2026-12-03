@@ -317,7 +317,7 @@ class _MicButton extends StatelessWidget {
               width: 84 + boost,
               height: 84 + boost,
               child: Material(
-                color: active ? AppColors.primary : AppColors.mint,
+                color: active ? AppColors.primaryFill : AppColors.mint,
                 shape: const CircleBorder(),
                 elevation: active ? 6 : 0,
                 child: InkWell(

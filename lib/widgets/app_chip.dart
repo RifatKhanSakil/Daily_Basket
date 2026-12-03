@@ -29,11 +29,11 @@ class AppChoiceChip extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.primary : AppColors.surface,
+        color: selected ? AppColors.primaryFill : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
-            color: selected ? AppColors.primary : AppColors.border,
+            color: selected ? AppColors.primaryFill : AppColors.border,
           ),
         ),
         child: InkWell(

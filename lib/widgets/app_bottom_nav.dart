@@ -59,9 +59,7 @@ class AppBottomNav extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.95),
-        border: const Border(
-          top: BorderSide(color: AppColors.roundButtonBorder),
-        ),
+        border: Border(top: BorderSide(color: AppColors.roundButtonBorder)),
       ),
       child: SafeArea(
         top: false,
@@ -146,6 +144,7 @@ class _NavItem extends StatelessWidget {
                       child: Text(
                         badge > 99 ? '99+' : '$badge',
                         style: AppText.body.copyWith(
+                          color: AppColors.onAccent,
                           fontSize: 9,
                           fontWeight: FontWeight.w800,
                         ),

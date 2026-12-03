@@ -204,7 +204,7 @@ class _StatusCard extends StatelessWidget {
     final (IconData icon, Color color, String message) = switch (status) {
       'pending_review' => (
         Icons.hourglass_top_rounded,
-        const Color(0xFFB26A00),
+        AppColors.warning,
         'The Admin is reviewing your application. You can pay once it is '
             'confirmed.',
       ),
@@ -216,7 +216,7 @@ class _StatusCard extends StatelessWidget {
       ),
       'pending_approval' => (
         Icons.pending_actions_rounded,
-        const Color(0xFFB26A00),
+        AppColors.warning,
         'Payment received. The Admin will approve your ration soon.',
       ),
       'active' => (
@@ -231,7 +231,7 @@ class _StatusCard extends StatelessWidget {
       ),
       'rejected' => (
         Icons.cancel_outlined,
-        const Color(0xFFC62828),
+        AppColors.danger,
         ('${sub['rejected_reason'] ?? ''}'.isEmpty
             ? 'The Admin did not approve this application.'
             : 'Not approved: ${sub['rejected_reason']}'),

@@ -18,6 +18,7 @@ import 'common.dart';
 import 'delivery_code.dart';
 import 'invoice_pdf.dart';
 import 'payments.dart';
+import 'theme/app_theme.dart';
 
 /// Set by the customer app frame: starts "add products to this order" mode.
 /// Used when an order page was opened without its own [onAddItems] (e.g.
@@ -358,10 +359,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
               style: const TextStyle(decoration: TextDecoration.lineThrough),
             ),
           if (disc > 0)
-            Text(
-              '-${pct(disc)}%',
-              style: TextStyle(color: Colors.green.shade700),
-            ),
+            Text('-${pct(disc)}%', style: TextStyle(color: AppColors.success)),
           if (added)
             Text(
               '• added after confirmation',
@@ -691,13 +689,13 @@ class _CancelledBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const red = Color(0xFFC62828);
+    final red = AppColors.danger;
     final refund = refundStatusOf(order);
     final label = refundLabel(order);
     final refundColor = switch (refund) {
-      'refunded' => const Color(0xFF2E7D32),
+      'refunded' => AppColors.success,
       'failed' when isStaff => red,
-      _ => const Color(0xFFE65100),
+      _ => AppColors.warningStrong,
     };
     final cancelledAt = asDate(order['cancelled_at']);
     final refundedAt = asDate(order['refunded_at']);
@@ -728,7 +726,7 @@ class _CancelledBanner extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text(
+          Text(
             'CANCELLED',
             style: TextStyle(
               color: red,

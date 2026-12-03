@@ -295,7 +295,7 @@ class _CartScreenState extends State<CartScreen> {
     ),
     child: Row(
       children: [
-        const Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
+        Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
@@ -666,7 +666,7 @@ class _EmptyBasket extends StatelessWidget {
                 color: AppColors.mintLight,
                 borderRadius: BorderRadius.circular(28),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.shopping_bag_outlined,
                 size: 34,
                 color: AppColors.primary,

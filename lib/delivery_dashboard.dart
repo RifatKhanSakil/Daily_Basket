@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'common.dart';
 import 'ration_deliveries.dart';
 import 'delivery_code.dart';
+import 'theme/app_theme.dart';
+import 'widgets/appearance.dart';
 
 class DeliveryDashboardScreen extends StatefulWidget {
   const DeliveryDashboardScreen({super.key});
@@ -107,6 +109,7 @@ class _DeliveryDashboardScreenState extends State<DeliveryDashboardScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: _load,
           ),
+          const AppearanceButton(),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
@@ -204,8 +207,8 @@ class _DeliveryDashboardScreenState extends State<DeliveryDashboardScreen> {
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   color: collect > 0
-                      ? const Color(0xFFFFF3E0)
-                      : const Color(0xFFE8F5E9),
+                      ? AppColors.warningBg
+                      : AppColors.successBg,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(

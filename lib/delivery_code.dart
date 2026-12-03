@@ -101,9 +101,7 @@ class _DeliveryCodeDialogState extends State<_DeliveryCodeDialog> {
             width: double.infinity,
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: collect > 0
-                  ? const Color(0xFFFFF3E0)
-                  : AppColors.mintLight,
+              color: collect > 0 ? AppColors.warningBg : AppColors.mintLight,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
@@ -230,7 +228,7 @@ class _DeliveryCodeCardState extends State<DeliveryCodeCard> {
             const SizedBox(height: 6),
             SelectableText(
               code,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 34,
                 letterSpacing: 14,
                 fontWeight: FontWeight.w800,

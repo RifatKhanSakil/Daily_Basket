@@ -20,6 +20,8 @@ import 'common.dart';
 import 'ration_deliveries.dart';
 import 'staff_orders_view.dart';
 import 'units.dart';
+import 'theme/app_theme.dart';
+import 'widgets/appearance.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Config & helpers
@@ -386,6 +388,7 @@ class _InventoryManagerDashboardScreenState
               icon: const Icon(Icons.refresh),
               onPressed: _loading ? null : () => _loadAll(),
             ),
+            if (!widget.embedded) const AppearanceButton(),
             if (!widget.embedded)
               IconButton(
                 tooltip: 'Sign out',
@@ -653,7 +656,7 @@ class _ProductsTabState extends State<_ProductsTab> {
                   label: 'Low stock',
                   count: lowCount,
                   icon: Icons.warning_amber_rounded,
-                  color: _StockColors.low,
+                  color: _StockColors.onPage(_StockColors.low),
                   selected: _stockFilter == 'low',
                   onTap: () => pick('low'),
                 ),
@@ -662,7 +665,7 @@ class _ProductsTabState extends State<_ProductsTab> {
                   label: 'Out of stock',
                   count: outCount,
                   icon: Icons.remove_shopping_cart_outlined,
-                  color: _StockColors.out,
+                  color: _StockColors.onPage(_StockColors.out),
                   selected: _stockFilter == 'out',
                   onTap: () => pick('out'),
                 ),
@@ -735,11 +738,18 @@ class _ProductsTabState extends State<_ProductsTab> {
 /// Stock colours: red for low and out of stock, green when healthy.
 abstract final class _StockColors {
   static const low = Color(0xFFC62828);
-  static const lowBg = Color(0xFFFFEBEE);
-  static const lowBorder = Color(0xFFF5B5B5);
   static const out = Color(0xFF8E1B1B);
-  static const ok = Color(0xFF1B7A43);
-  static const okBg = Color(0xFFE3F4EA);
+  static Color get lowBg =>
+      AppColors.isDark ? const Color(0xFF33201F) : const Color(0xFFFFEBEE);
+  static Color get lowBorder =>
+      AppColors.isDark ? const Color(0xFF6E3835) : const Color(0xFFF5B5B5);
+  static Color get ok => AppColors.success;
+  static Color get okBg => AppColors.successBg;
+
+  /// [low] and [out] are fills behind white text; as text or icons on the
+  /// page they need to be lighter in dark mode.
+  static Color onPage(Color c) =>
+      AppColors.isDark ? Color.lerp(c, Colors.white, 0.45)! : c;
 }
 
 class _ProductTile extends StatelessWidget {
@@ -778,7 +788,7 @@ class _ProductTile extends StatelessWidget {
               border: Border.all(
                 color: needsStock
                     ? _StockColors.lowBorder
-                    : const Color(0xFFEEEADF),
+                    : AppColors.borderCard,
               ),
             ),
             child: Padding(
@@ -843,8 +853,8 @@ class _ProductTile extends StatelessWidget {
                             if (product.hasDiscount)
                               _Pill(
                                 text: '-${pct(product.discountPercent)}%',
-                                bg: const Color(0xFFFFF4D6),
-                                fg: const Color(0xFF8A6100),
+                                bg: AppColors.butterLight,
+                                fg: AppColors.promoBrown,
                               ),
                             _StockBadge(product: product),
                           ],
@@ -1080,6 +1090,7 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(16);
+    final ink = _StockColors.onPage(color);
     return Expanded(
       child: Material(
         color: selected ? color : color.withValues(alpha: 0.08),
@@ -1093,12 +1104,12 @@ class _StatTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 18, color: selected ? Colors.white : color),
+                Icon(icon, size: 18, color: selected ? Colors.white : ink),
                 const SizedBox(height: 6),
                 Text(
                   '$count',
                   style: theme.textTheme.titleLarge?.copyWith(
-                    color: selected ? Colors.white : color,
+                    color: selected ? Colors.white : ink,
                   ),
                 ),
                 Text(

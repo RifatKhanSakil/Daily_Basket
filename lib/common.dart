@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'theme/app_theme.dart';
 
 typedef RowMap = Map<String, dynamic>;
 
@@ -144,12 +145,14 @@ IconData statusIcon(String s) => switch (s) {
 };
 
 Color statusColor(String s) => switch (s) {
-  'pending' => const Color(0xFFB26A00),
-  'confirmed' => const Color(0xFF1565C0),
-  'packed' => const Color(0xFF6A1B9A),
-  'out_for_delivery' => const Color(0xFF00838F),
-  'delivered' => const Color(0xFF2E7D32),
-  'cancelled' => const Color(0xFFC62828),
+  'pending' => AppColors.warning,
+  'confirmed' => AppColors.info,
+  'packed' =>
+    AppColors.isDark ? const Color(0xFFCE93D8) : const Color(0xFF6A1B9A),
+  'out_for_delivery' =>
+    AppColors.isDark ? const Color(0xFF4DD0E1) : const Color(0xFF00838F),
+  'delivered' => AppColors.success,
+  'cancelled' => AppColors.danger,
   _ => Colors.grey,
 };
 
@@ -648,7 +651,7 @@ class BillSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final green = Colors.green.shade700;
+    final green = AppColors.success;
     return Column(
       children: [
         SummaryRow('Items total', bdt(b.itemsTotal)),

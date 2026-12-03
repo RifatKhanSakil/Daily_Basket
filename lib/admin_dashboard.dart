@@ -18,6 +18,7 @@ import 'inventory_manager_dashboard.dart';
 import 'occasion_art.dart';
 import 'staff_orders_view.dart';
 import 'theme/app_theme.dart';
+import 'widgets/appearance.dart';
 
 /// Statuses that count towards revenue (order accepted by the store).
 const _revenueStatuses = {
@@ -96,6 +97,7 @@ class AdminDashboardScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const AppearanceButton(),
             IconButton(
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
@@ -294,7 +296,7 @@ class _OverviewTabState extends State<_OverviewTab> {
                     label: 'Sales returns',
                     value: bdt(sales.salesReturns),
                     valueColor: sales.salesReturns > 0
-                        ? const Color(0xFFC62828)
+                        ? AppColors.danger
                         : null,
                     detail: '${sales.cancelledOrders} cancelled orders',
                     onTap: () => _openOrders(
@@ -308,7 +310,7 @@ class _OverviewTabState extends State<_OverviewTab> {
                     icon: Icons.account_balance_wallet_outlined,
                     label: 'Net sales',
                     value: bdt(sales.netSales),
-                    valueColor: const Color(0xFF2E7D32),
+                    valueColor: AppColors.success,
                     detail: '${sales.acceptedOrders} accepted orders',
                     onTap: () => _openOrders(
                       'Net sales',
@@ -565,7 +567,7 @@ class _DeltaText extends StatelessWidget {
       return Text('No change vs. last week', style: style);
     }
     final up = change > 0;
-    final color = up ? const Color(0xFF2E7D32) : const Color(0xFFC62828);
+    final color = up ? AppColors.success : AppColors.danger;
     final pctText = week.changePct == null
         ? 'new'
         : '${up ? '+' : ''}${pct(week.changePct!)}%';
@@ -991,18 +993,14 @@ class _DiscountsTabState extends State<_DiscountsTab> {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: paused
-                        ? const Color(0xFFEFEFEF)
-                        : const Color(0xFFFFE9E7),
+                    color: paused ? AppColors.neutralBg : AppColors.dangerBg,
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
                     paused ? '-${pct(d)}% · paused' : '-${pct(d)}%',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: paused
-                          ? const Color(0xFF666666)
-                          : const Color(0xFFC62828),
+                      color: paused ? AppColors.textBody : AppColors.danger,
                     ),
                   ),
                 )
@@ -1258,7 +1256,7 @@ class _PercentBadge extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [theme.colorScheme.primary, const Color(0xFF00897B)],
+          colors: [AppColors.primaryFill, const Color(0xFF00897B)],
         ),
         borderRadius: BorderRadius.circular(16),
       ),
@@ -1284,11 +1282,11 @@ class _StatePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = switch (state) {
-      'Live' => (const Color(0xFFE3F4EA), const Color(0xFF1B7A43)),
-      'Scheduled' => (const Color(0xFFFFF4D6), const Color(0xFF8A6100)),
-      'Coming soon' => (const Color(0xFFE3EEFF), const Color(0xFF1F5BB8)),
-      'Expired' => (const Color(0xFFFFE9E7), const Color(0xFFC62828)),
-      _ => (const Color(0xFFEFEFEF), const Color(0xFF666666)),
+      'Live' => (AppColors.successBg, AppColors.success),
+      'Scheduled' => (AppColors.butterLight, AppColors.promoBrown),
+      'Coming soon' => (AppColors.infoBg, AppColors.info),
+      'Expired' => (AppColors.dangerBg, AppColors.danger),
+      _ => (AppColors.neutralBg, AppColors.textBody),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1607,7 +1605,7 @@ class _PromoDialogState extends State<_PromoDialog> {
                       // Green text (the white default vanished on white chips).
                       label: Text(
                         name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.primary,
                           fontWeight: FontWeight.w700,
                         ),

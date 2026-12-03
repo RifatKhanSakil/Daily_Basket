@@ -230,7 +230,7 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             color: AppColors.mintLight,
             borderRadius: BorderRadius.circular(28),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.receipt_long_outlined,
             size: 34,
             color: AppColors.primary,
@@ -296,7 +296,7 @@ class _OrderCard extends StatelessWidget {
       color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: const BorderSide(color: AppColors.cardBorder),
+        side: BorderSide(color: AppColors.cardBorder),
       ),
       child: InkWell(
         borderRadius: radius,
@@ -363,10 +363,7 @@ class _OrderCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.iconGrey,
-                  ),
+                  Icon(Icons.chevron_right_rounded, color: AppColors.iconGrey),
                 ],
               ),
             ],
